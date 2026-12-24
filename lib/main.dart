@@ -1,6 +1,9 @@
 import 'dart:async';
 
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   runApp(const MyApp());
@@ -691,6 +694,13 @@ class RegistrationScreen extends StatefulWidget {
 class _RegistrationScreenState extends State<RegistrationScreen> {
   final _formKey = GlobalKey<FormState>();
   bool _obscurePassword = true;
+  final _nameController = TextEditingController();
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -735,6 +745,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                     const SizedBox(height: 32),
                     TextFormField(
                       key: const Key('registration_name'),
+                      controller: _nameController,
                       textCapitalization: TextCapitalization.words,
                       textInputAction: TextInputAction.next,
                       decoration: const InputDecoration(
@@ -800,8 +811,13 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                     ),
                     const SizedBox(height: 28),
                     FilledButton(
-                      onPressed: () {
+                      onPressed: () async {
                         if (_formKey.currentState?.validate() ?? false) {
+                          final prefs = await SharedPreferences.getInstance();
+                          await prefs.setString(
+                            'duevia_name',
+                            _nameController.text.trim(),
+                          );
                           widget.onRegister();
                         }
                       },
@@ -840,6 +856,91 @@ String? _emailValidator(String? value) {
   return null;
 }
 
+class _Deadline {
+  _Deadline(this.title, this.category, this.dueDate, {this.completed = false});
+
+  final String title;
+  final String category;
+  final DateTime dueDate;
+  bool completed;
+
+  Map<String, dynamic> toJson() => {
+    'title': title,
+    'category': category,
+    'dueDate': dueDate.toIso8601String(),
+    'completed': completed,
+  };
+
+  factory _Deadline.fromJson(Map<String, dynamic> json) => _Deadline(
+    json['title'] as String,
+    json['category'] as String,
+    DateTime.parse(json['dueDate'] as String),
+    completed: json['completed'] as bool,
+  );
+}
+
+class _SummaryCard extends StatelessWidget {
+  const _SummaryCard({
+    required this.title,
+    required this.value,
+    required this.icon,
+    required this.color,
+    required this.iconColor,
+  });
+
+  final String title;
+  final String value;
+  final IconData icon;
+  final Color color;
+  final Color iconColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: color,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide.none,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surface
+                    .withValues(alpha: 0.72),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, size: 20, color: iconColor),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  value,
+                  style: Theme.of(context).textTheme.headlineSmall
+                      ?.copyWith(fontWeight: FontWeight.w800),
+                ),
+                Text(
+                  title,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class MyHomePage extends StatefulWidget {
   const MyHomePage({
     super.key,
@@ -857,17 +958,135 @@ class MyHomePage extends StatefulWidget {
 }
 
 class _MyHomePageState extends State<MyHomePage> {
-  int _counter = 0;
+  bool _loading = false;
+  String _name = 'there';
+  List<_Deadline> _deadlines = [];
 
-  void _incrementCounter() {
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    _deadlines = [
+      _Deadline(
+        'Income Tax Filing',
+        'Tax',
+        DateTime(now.year, now.month, now.day + 2),
+      ),
+      _Deadline(
+        'Passport Renewal',
+        'Identity',
+        DateTime(now.year, now.month, now.day + 7),
+      ),
+      _Deadline(
+        'Business Registration',
+        'Business',
+        DateTime(now.year, now.month, now.day - 3),
+      ),
+      _Deadline(
+        'Vehicle Insurance',
+        'Personal',
+        DateTime(now.year, now.month, now.day + 14),
+      ),
+      _Deadline(
+        'Property Tax Receipt',
+        'Tax',
+        DateTime(now.year, now.month, now.day - 8),
+        completed: true,
+      ),
+    ];
+    _loadDashboardData();
+  }
+
+  Future<void> _loadDashboardData() async {
+    final prefs = await SharedPreferences.getInstance();
+    final storedName = prefs.getString('duevia_name');
+    final storedDeadlines = prefs.getStringList('duevia_deadlines');
+
+    List<_Deadline> deadlines;
+    if (storedDeadlines == null) {
+      final now = DateTime.now();
+      deadlines = [
+        _Deadline(
+          'Income Tax Filing',
+          'Tax',
+          DateTime(now.year, now.month, now.day + 2),
+        ),
+        _Deadline(
+          'Passport Renewal',
+          'Identity',
+          DateTime(now.year, now.month, now.day + 7),
+        ),
+        _Deadline(
+          'Business Registration',
+          'Business',
+          DateTime(now.year, now.month, now.day - 3),
+        ),
+        _Deadline(
+          'Vehicle Insurance',
+          'Personal',
+          DateTime(now.year, now.month, now.day + 14),
+        ),
+        _Deadline(
+          'Property Tax Receipt',
+          'Tax',
+          DateTime(now.year, now.month, now.day - 8),
+          completed: true,
+        ),
+      ];
+      await prefs.setStringList(
+        'duevia_deadlines',
+        deadlines.map((deadline) => jsonEncode(deadline.toJson())).toList(),
+      );
+    } else {
+      deadlines = storedDeadlines
+          .map(
+            (item) =>
+                _Deadline.fromJson(jsonDecode(item) as Map<String, dynamic>),
+          )
+          .toList();
+    }
+
+    if (!mounted) return;
     setState(() {
-      _counter++;
+      _name = storedName?.trim().isNotEmpty == true
+          ? storedName!.trim().split(' ').first
+          : 'there';
+      _deadlines = deadlines;
+      _loading = false;
     });
+  }
+
+  Future<void> _toggleDeadline(_Deadline deadline) async {
+    setState(() {
+      deadline.completed = !deadline.completed;
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(
+      'duevia_deadlines',
+      _deadlines.map((item) => jsonEncode(item.toJson())).toList(),
+    );
+  }
+
+  String get _greeting {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return 'Good morning';
+    if (hour < 17) return 'Good afternoon';
+    return 'Good evening';
   }
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final now = DateTime.now();
+    final completed = _deadlines.where((item) => item.completed).length;
+    final overdue = _deadlines
+        .where((item) => !item.completed && item.dueDate.isBefore(now))
+        .length;
+    final upcoming = _deadlines
+        .where((item) => !item.completed && !item.dueDate.isBefore(now))
+        .length;
+    final recentDeadlines = [..._deadlines]
+      ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
 
     return Scaffold(
       appBar: AppBar(
@@ -918,117 +1137,149 @@ class _MyHomePageState extends State<MyHomePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Card(
-                    child: Container(
-                      padding: const EdgeInsets.all(24),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(24),
-                        gradient: LinearGradient(
-                          colors: [
-                            colorScheme.primaryContainer,
-                            colorScheme.secondaryContainer,
-                          ],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
+                  if (_loading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 80),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else ...[
+                    Text(
+                      '$_greeting, $_name',
+                      style: Theme.of(context).textTheme.headlineMedium,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Here is your deadline overview',
+                      style: Theme.of(context).textTheme.bodyLarge
+                          ?.copyWith(color: colorScheme.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 20),
+                    GridView.count(
+                      crossAxisCount: 2,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      mainAxisSpacing: 12,
+                      crossAxisSpacing: 12,
+                      childAspectRatio: 1.25,
+                      children: [
+                        _SummaryCard(
+                          title: 'Total deadlines',
+                          value: '${_deadlines.length}',
+                          icon: Icons.calendar_month_rounded,
+                          color: colorScheme.primaryContainer,
+                          iconColor: colorScheme.primary,
                         ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 48,
-                                height: 48,
-                                decoration: BoxDecoration(
-                                  color: colorScheme.surface.withValues(
-                                    alpha: 0.82,
-                                  ),
-                                  borderRadius: BorderRadius.circular(16),
+                        _SummaryCard(
+                          title: 'Upcoming',
+                          value: '$upcoming',
+                          icon: Icons.schedule_rounded,
+                          color: colorScheme.secondaryContainer,
+                          iconColor: colorScheme.onSecondaryContainer,
+                        ),
+                        _SummaryCard(
+                          title: 'Completed',
+                          value: '$completed',
+                          icon: Icons.check_circle_rounded,
+                          color: const Color(0xFFE3F5ED),
+                          iconColor: const Color(0xFF177B56),
+                        ),
+                        _SummaryCard(
+                          title: 'Overdue',
+                          value: '$overdue',
+                          icon: Icons.warning_rounded,
+                          color: const Color(0xFFFFECE8),
+                          iconColor: const Color(0xFFB54737),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 24),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Upcoming deadlines',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                        ),
+                        Icon(
+                          Icons.arrow_forward_rounded,
+                          color: colorScheme.primary,
+                          size: 20,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    ...recentDeadlines
+                        .take(5)
+                        .map(
+                          (deadline) => Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Card(
+                              child: ListTile(
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 8,
                                 ),
-                                child: Icon(
-                                  Icons.track_changes_rounded,
-                                  color: colorScheme.primary,
+                                leading: Container(
+                                  width: 48,
+                                  height: 48,
+                                  decoration: BoxDecoration(
+                                    color: deadline.completed
+                                        ? const Color(0xFFE3F5ED)
+                                        : colorScheme.primaryContainer,
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  child: Icon(
+                                    deadline.completed
+                                        ? Icons.check_rounded
+                                        : Icons.description_rounded,
+                                    color: deadline.completed
+                                        ? const Color(0xFF177B56)
+                                        : colorScheme.primary,
+                                  ),
+                                ),
+                                title: Text(
+                                  deadline.title,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleMedium,
+                                ),
+                                subtitle: Text(
+                                  '${deadline.category}  ·  ${_formatDate(deadline.dueDate)}',
+                                ),
+                                trailing: Checkbox(
+                                  value: deadline.completed,
+                                  onChanged: (_) => _toggleDeadline(deadline),
                                 ),
                               ),
-                              const Spacer(),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 7,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: colorScheme.surface.withValues(
-                                    alpha: 0.82,
-                                  ),
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: Text(
-                                  'Today',
-                                  style: Theme.of(context).textTheme.labelLarge
-                                      ?.copyWith(color: colorScheme.primary),
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
-                          const SizedBox(height: 28),
-                          Text(
-                            'Make today count',
-                            style: Theme.of(context).textTheme.headlineMedium,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'One small step forward brings you closer.',
-                            style: Theme.of(context).textTheme.bodyLarge
-                                ?.copyWith(color: colorScheme.onSurfaceVariant),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        children: [
-                          Text(
-                            'Your progress',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            '$_counter',
-                            style: Theme.of(context).textTheme.displaySmall
-                                ?.copyWith(
-                                  color: colorScheme.primary,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            _counter == 1
-                                ? 'activity completed'
-                                : 'activities completed',
-                            style: Theme.of(context).textTheme.bodyMedium
-                                ?.copyWith(color: colorScheme.onSurfaceVariant),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                        ),
+                  ],
                 ],
               ),
             ),
           ),
         ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _incrementCounter,
-        tooltip: 'Add progress',
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Add'),
-      ),
     );
+  }
+
+  String _formatDate(DateTime date) {
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    return '${months[date.month - 1]} ${date.day}, ${date.year}';
   }
 }

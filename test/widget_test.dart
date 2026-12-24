@@ -1,9 +1,11 @@
 import 'package:duevia/main.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   Future<void> openApp(WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const MyApp());
     expect(find.text('Duevia'), findsOneWidget);
     expect(find.text('Never Miss a Government Deadline'), findsOneWidget);
@@ -21,7 +23,7 @@ void main() {
     expect(find.text('Stay Updated'), findsOneWidget);
 
     await tester.tap(find.text('Get Started'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.text('Welcome back'), findsOneWidget);
     await tester.enterText(
@@ -33,18 +35,20 @@ void main() {
       'secure123',
     );
     await tester.tap(find.text('Login'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 1500));
   }
 
-  testWidgets('Counter increments and theme toggle works', (
+  testWidgets('Dashboard displays stored deadline summaries', (
     WidgetTester tester,
   ) async {
     await openApp(tester);
 
-    expect(find.text('0'), findsOneWidget);
-    await tester.tap(find.byTooltip('Add progress'));
-    await tester.pump();
-    expect(find.text('1'), findsOneWidget);
+    expect(find.text('Total deadlines'), findsOneWidget);
+    expect(find.text('Upcoming'), findsOneWidget);
+    expect(find.text('Completed'), findsOneWidget);
+    expect(find.text('Overdue'), findsOneWidget);
+    expect(find.text('Upcoming deadlines'), findsOneWidget);
+    expect(find.text('Income Tax Filing'), findsOneWidget);
 
     expect(find.byTooltip('Switch to dark theme'), findsOneWidget);
     await tester.tap(find.byTooltip('Switch to dark theme'));
@@ -115,6 +119,7 @@ void main() {
   testWidgets('Registration form validates and navigates to login', (
     WidgetTester tester,
   ) async {
+    SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(MyApp(key: UniqueKey()));
     await tester.pump(const Duration(milliseconds: 2300));
     await tester.pumpAndSettle();
@@ -146,8 +151,8 @@ void main() {
     await tester.pump();
 
     await tester.tap(find.widgetWithText(FilledButton, 'Create account'));
-    await tester.pumpAndSettle();
-    expect(find.text('0'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(find.text('Total deadlines'), findsOneWidget);
 
     await tester.pumpWidget(MyApp(key: UniqueKey()));
     await tester.pump(const Duration(milliseconds: 2300));
