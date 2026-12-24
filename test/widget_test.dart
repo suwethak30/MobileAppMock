@@ -99,6 +99,73 @@ void main() {
     expect(find.text('Upcoming deadlines'), findsOneWidget);
   });
 
+  testWidgets('Add Deadline form validates and can be cancelled', (
+    WidgetTester tester,
+  ) async {
+    await openApp(tester);
+    await tester.tap(find.text('My Deadlines'));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('add_deadline')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Add Deadline'), findsWidgets);
+    await tester.tap(find.byKey(const Key('save_deadline')));
+    await tester.pump();
+    expect(find.text('Enter a service name'), findsOneWidget);
+    expect(find.text('Enter a description'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('deadline_service')).first,
+      'Voter ID Renewal',
+    );
+    await tester.enterText(
+      find.byKey(const Key('deadline_description')).first,
+      'Renew voter identification card',
+    );
+    await tester.tap(find.byKey(const Key('save_deadline')));
+    await tester.pumpAndSettle();
+    expect(find.text('Select an application date'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 2200));
+    Navigator.of(tester.element(find.byType(AddDeadlineScreen))).pop();
+    await tester.pumpAndSettle();
+    expect(find.text('My Deadlines'), findsWidgets);
+  });
+
+  testWidgets('Add Deadline form saves a new deadline', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await openApp(tester);
+    await tester.tap(find.text('My Deadlines'));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('add_deadline')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('deadline_service')).first,
+      'Voter ID Renewal',
+    );
+    await tester.enterText(
+      find.byKey(const Key('deadline_description')).first,
+      'Renew voter identification card',
+    );
+
+    await tester.tap(find.byKey(const Key('application_date')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('due_date')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('save_deadline')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Voter ID Renewal'), findsOneWidget);
+  });
+
   testWidgets('Skip button opens the login screen', (
     WidgetTester tester,
   ) async {

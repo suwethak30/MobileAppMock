@@ -856,18 +856,289 @@ String? _emailValidator(String? value) {
   return null;
 }
 
+class AddDeadlineScreen extends StatefulWidget {
+  const AddDeadlineScreen({super.key});
+
+  @override
+  State<AddDeadlineScreen> createState() => _AddDeadlineScreenState();
+}
+
+class _AddDeadlineScreenState extends State<AddDeadlineScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _serviceController = TextEditingController();
+  final _descriptionController = TextEditingController();
+  final _notesController = TextEditingController();
+  String _category = 'Tax';
+  String _priority = 'Medium';
+  DateTime? _applicationDate;
+  DateTime? _dueDate;
+
+  @override
+  void dispose() {
+    _serviceController.dispose();
+    _descriptionController.dispose();
+    _notesController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDate(bool isApplicationDate) async {
+    final now = DateTime.now();
+    final initial = isApplicationDate
+        ? (_applicationDate ?? now)
+        : (_dueDate ?? now.add(const Duration(days: 7)));
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(now.year - 5),
+      lastDate: DateTime(now.year + 10),
+    );
+    if (picked == null) return;
+    setState(() {
+      if (isApplicationDate) {
+        _applicationDate = picked;
+      } else {
+        _dueDate = picked;
+      }
+    });
+  }
+
+  String _formatDate(DateTime date) =>
+      '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
+
+  void _save() {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (_applicationDate == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Select an application date')),
+      );
+      return;
+    }
+    if (_dueDate == null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Select a due date')));
+      return;
+    }
+    if (_dueDate!.isBefore(_applicationDate!)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Due date must be after application date'),
+        ),
+      );
+      return;
+    }
+
+    Navigator.of(context).pop(
+      _Deadline(
+        _serviceController.text.trim(),
+        _category,
+        _dueDate!,
+        applicationDate: _applicationDate,
+        description: _descriptionController.text.trim(),
+        priority: _priority,
+        notes: _notesController.text.trim(),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Add Deadline')),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                children: [
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                      children: [
+                        TextFormField(
+                          key: const Key('deadline_service'),
+                          controller: _serviceController,
+                          textInputAction: TextInputAction.next,
+                          decoration: const InputDecoration(
+                            labelText: 'Service name',
+                            hintText: 'e.g. Income Tax Filing',
+                            prefixIcon: Icon(Icons.business_center_outlined),
+                          ),
+                          validator: (value) =>
+                              value == null || value.trim().isEmpty
+                              ? 'Enter a service name'
+                              : null,
+                        ),
+                        const SizedBox(height: 16),
+                        DropdownButtonFormField<String>(
+                          key: const Key('deadline_category'),
+                          initialValue: _category,
+                          decoration: const InputDecoration(
+                            labelText: 'Category',
+                            prefixIcon: Icon(Icons.category_outlined),
+                          ),
+                          items:
+                              const [
+                                    'Tax',
+                                    'Identity',
+                                    'Business',
+                                    'Personal',
+                                    'Property',
+                                    'Health',
+                                  ]
+                                  .map(
+                                    (category) => DropdownMenuItem(
+                                      value: category,
+                                      child: Text(category),
+                                    ),
+                                  )
+                                  .toList(),
+                          onChanged: (value) {
+                            if (value != null) {
+                              setState(() => _category = value);
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 16),
+                        TextFormField(
+                          key: const Key('deadline_description'),
+                          controller: _descriptionController,
+                          maxLines: 3,
+                          decoration: const InputDecoration(
+                            labelText: 'Description',
+                            hintText: 'What needs to be completed?',
+                            alignLabelWithHint: true,
+                          ),
+                          validator: (value) =>
+                              value == null || value.trim().isEmpty
+                              ? 'Enter a description'
+                              : null,
+                        ),
+                        const SizedBox(height: 16),
+                        OutlinedButton.icon(
+                          key: const Key('application_date'),
+                          onPressed: () => _pickDate(true),
+                          icon: const Icon(Icons.calendar_today_outlined),
+                          label: Text(
+                            _applicationDate == null
+                                ? 'Application date'
+                                : 'Application date: ${_formatDate(_applicationDate!)}',
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          key: const Key('due_date'),
+                          onPressed: () => _pickDate(false),
+                          icon: const Icon(Icons.event_outlined),
+                          label: Text(
+                            _dueDate == null
+                                ? 'Due date'
+                                : 'Due date: ${_formatDate(_dueDate!)}',
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        DropdownButtonFormField<String>(
+                          key: const Key('deadline_priority'),
+                          initialValue: _priority,
+                          decoration: const InputDecoration(
+                            labelText: 'Priority',
+                            prefixIcon: Icon(Icons.flag_outlined),
+                          ),
+                          items: const ['Low', 'Medium', 'High']
+                              .map(
+                                (priority) => DropdownMenuItem(
+                                  value: priority,
+                                  child: Text(priority),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (value) {
+                            if (value != null) {
+                              setState(() => _priority = value);
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 16),
+                        TextFormField(
+                          key: const Key('deadline_notes'),
+                          controller: _notesController,
+                          maxLines: 4,
+                          decoration: const InputDecoration(
+                            labelText: 'Notes',
+                            hintText: 'Optional reminders or references',
+                            alignLabelWithHint: true,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            key: const Key('cancel_deadline'),
+                            onPressed: () => Navigator.of(context).pop(),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: colorScheme.primary,
+                            ),
+                            child: const Text('Cancel'),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: FilledButton(
+                            key: const Key('save_deadline'),
+                            onPressed: _save,
+                            child: const Text('Save'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _Deadline {
-  _Deadline(this.title, this.category, this.dueDate, {this.completed = false});
+  _Deadline(
+    this.title,
+    this.category,
+    this.dueDate, {
+    this.applicationDate,
+    this.description,
+    this.priority = 'Medium',
+    this.notes,
+    this.completed = false,
+  });
 
   final String title;
   final String category;
   final DateTime dueDate;
+  final DateTime? applicationDate;
+  final String? description;
+  final String priority;
+  final String? notes;
   bool completed;
 
   Map<String, dynamic> toJson() => {
     'title': title,
     'category': category,
     'dueDate': dueDate.toIso8601String(),
+    'applicationDate': applicationDate?.toIso8601String(),
+    'description': description,
+    'priority': priority,
+    'notes': notes,
     'completed': completed,
   };
 
@@ -875,6 +1146,12 @@ class _Deadline {
     json['title'] as String,
     json['category'] as String,
     DateTime.parse(json['dueDate'] as String),
+    applicationDate: json['applicationDate'] == null
+        ? null
+        : DateTime.parse(json['applicationDate'] as String),
+    description: json['description'] as String?,
+    priority: json['priority'] as String? ?? 'Medium',
+    notes: json['notes'] as String?,
     completed: json['completed'] as bool,
   );
 }
@@ -1022,6 +1299,22 @@ class _MyHomePageState extends State<MyHomePage> {
 
   Future<void> _toggleDeadline(_Deadline deadline) async {
     setState(() => deadline.completed = !deadline.completed);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(
+      'duevia_deadlines',
+      _deadlines.map((item) => jsonEncode(item.toJson())).toList(),
+    );
+  }
+
+  Future<void> _openAddDeadline(BuildContext context) async {
+    final deadline = await Navigator.of(context).push<_Deadline>(
+      MaterialPageRoute<_Deadline>(builder: (_) => const AddDeadlineScreen()),
+    );
+    if (deadline == null) return;
+
+    setState(() {
+      _deadlines = [..._deadlines, deadline];
+    });
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(
       'duevia_deadlines',
@@ -1233,37 +1526,51 @@ class _MyHomePageState extends State<MyHomePage> {
       ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
     return SafeArea(
       top: false,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
+      child: Stack(
         children: [
-          Text(
-            'My Deadlines',
-            style: Theme.of(context).textTheme.headlineMedium,
-          ),
-          const SizedBox(height: 18),
-          ...sorted.map(
-            (deadline) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Card(
-                child: ListTile(
-                  leading: Icon(
-                    deadline.completed
-                        ? Icons.check_circle_rounded
-                        : Icons.event_rounded,
-                    color: deadline.completed
-                        ? const Color(0xFF177B56)
-                        : colorScheme.primary,
-                  ),
-                  title: Text(deadline.title),
-                  subtitle: Text(
-                    '${deadline.category}  ·  ${_formatDate(deadline.dueDate)}',
-                  ),
-                  trailing: Checkbox(
-                    value: deadline.completed,
-                    onChanged: (_) => _toggleDeadline(deadline),
+          ListView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
+            children: [
+              Text(
+                'My Deadlines',
+                style: Theme.of(context).textTheme.headlineMedium,
+              ),
+              const SizedBox(height: 18),
+              ...sorted.map(
+                (deadline) => Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Card(
+                    child: ListTile(
+                      leading: Icon(
+                        deadline.completed
+                            ? Icons.check_circle_rounded
+                            : Icons.event_rounded,
+                        color: deadline.completed
+                            ? const Color(0xFF177B56)
+                            : colorScheme.primary,
+                      ),
+                      title: Text(deadline.title),
+                      subtitle: Text(
+                        '${deadline.category}  ·  ${_formatDate(deadline.dueDate)}',
+                      ),
+                      trailing: Checkbox(
+                        value: deadline.completed,
+                        onChanged: (_) => _toggleDeadline(deadline),
+                      ),
+                    ),
                   ),
                 ),
               ),
+            ],
+          ),
+          Positioned(
+            right: 20,
+            bottom: 20,
+            child: FloatingActionButton.extended(
+              key: const Key('add_deadline'),
+              onPressed: () => _openAddDeadline(context),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Add Deadline'),
             ),
           ),
         ],
