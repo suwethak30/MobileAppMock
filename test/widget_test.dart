@@ -11,6 +11,46 @@ void main() {
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
 
+  test('Deadline search filters and due-date sorting', () {
+    final now = DateTime(2026, 12, 24);
+    final deadlines = [
+      Deadline(
+        'Passport Renewal',
+        'Identity Documents',
+        DateTime(2027, 1, 15),
+        priority: 'Medium',
+      ),
+      Deadline(
+        'Income Tax Filing',
+        'Tax',
+        DateTime(2026, 12, 29),
+        priority: 'High',
+      ),
+      Deadline('Property Tax', 'Tax', DateTime(2026, 12, 20), completed: true),
+    ];
+
+    final searched = filterAndSortDeadlines(
+      deadlines,
+      search: 'tax',
+      category: 'Tax',
+      priority: 'High',
+      now: now,
+    );
+    expect(searched, hasLength(1));
+    expect(searched.first.title, 'Income Tax Filing');
+
+    final nearest = filterAndSortDeadlines(deadlines, now: now);
+    expect(nearest.first.title, 'Property Tax');
+
+    final statusFiltered = filterAndSortDeadlines(
+      deadlines,
+      status: DeadlineStatus.completed,
+      now: now,
+    );
+    expect(statusFiltered, hasLength(1));
+    expect(statusFiltered.first.title, 'Property Tax');
+  });
+
   test('Deadline status conditions use current date', () {
     final now = DateTime(2026, 12, 24);
 
@@ -90,7 +130,7 @@ void main() {
       'secure123',
     );
     await tester.tap(find.text('Login'));
-    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.pump(const Duration(seconds: 3));
   }
 
   testWidgets('Dashboard displays stored deadline summaries', (
@@ -155,37 +195,34 @@ void main() {
     expect(find.text('Upcoming deadlines'), findsOneWidget);
   });
 
-  testWidgets('Deadline search and filters update the SQLite-backed list', (
+  testWidgets('Calendar displays and selects SQLite deadlines', (
     WidgetTester tester,
   ) async {
-    await openApp(tester);
-    await tester.tap(find.text('My Deadlines'));
-    await tester.pump();
-
-    expect(find.text('Income Tax Filing'), findsOneWidget);
-    await tester.enterText(
-      find.byKey(const Key('deadline_search')),
-      'Passport',
+    final now = DateTime.now();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CalendarView(
+          deadlines: [
+            Deadline(
+              'Income Tax Filing',
+              'Tax',
+              DateTime(now.year, now.month, now.day + 2),
+            ),
+          ],
+          onOpenDeadline: (_, _) {},
+        ),
+      ),
     );
-    await tester.pump();
-    expect(find.text('Passport Renewal'), findsOneWidget);
-    expect(find.text('Income Tax Filing'), findsNothing);
 
-    await tester.tap(find.byTooltip('Clear search'));
-    await tester.pump();
-    expect(find.text('Income Tax Filing'), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('category_filter')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Tax').last);
+    expect(find.text('Calendar'), findsOneWidget);
+    final dueDate = DateTime(now.year, now.month, now.day + 2);
+    final dayKey = find.byKey(
+      Key('calendar_day_${dueDate.year}_${dueDate.month}_${dueDate.day}'),
+    );
+    await tester.ensureVisible(dayKey);
+    await tester.tap(dayKey, warnIfMissed: false);
     await tester.pumpAndSettle();
     expect(find.text('Income Tax Filing'), findsOneWidget);
-    expect(find.text('Passport Renewal'), findsNothing);
-
-    await tester.tap(find.byKey(const Key('priority_filter')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('High').last);
-    await tester.pumpAndSettle();
   });
 
   testWidgets('Add Deadline form validates and can be cancelled', (

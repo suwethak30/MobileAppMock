@@ -15,6 +15,27 @@ const governmentServiceCategories = <(String, IconData)>[
   ('Other Services', Icons.apps_rounded),
 ];
 
+List<Deadline> filterAndSortDeadlines(
+  List<Deadline> deadlines, {
+  String search = '',
+  String category = 'All',
+  String priority = 'All',
+  DeadlineStatus? status,
+  required DateTime now,
+}) {
+  final filtered = deadlines.where((deadline) {
+    final matchesSearch =
+        search.isEmpty ||
+        deadline.title.toLowerCase().contains(search.toLowerCase());
+    final matchesCategory = category == 'All' || deadline.category == category;
+    final matchesPriority = priority == 'All' || deadline.priority == priority;
+    final matchesStatus = status == null || deadline.statusAt(now) == status;
+    return matchesSearch && matchesCategory && matchesPriority && matchesStatus;
+  }).toList();
+  filtered.sort((a, b) => a.dueDate.compareTo(b.dueDate));
+  return filtered;
+}
+
 void main() {
   runApp(const MyApp());
 }
@@ -1397,6 +1418,300 @@ class _SummaryCard extends StatelessWidget {
   }
 }
 
+class CalendarView extends StatefulWidget {
+  const CalendarView({
+    super.key,
+    required this.deadlines,
+    required this.onOpenDeadline,
+  });
+
+  final List<Deadline> deadlines;
+  final void Function(BuildContext context, Deadline deadline) onOpenDeadline;
+
+  @override
+  State<CalendarView> createState() => _CalendarViewState();
+}
+
+class _CalendarViewState extends State<CalendarView> {
+  late DateTime _visibleMonth;
+  late DateTime _selectedDate;
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    _visibleMonth = DateTime(now.year, now.month);
+    _selectedDate = DateTime(now.year, now.month, now.day);
+  }
+
+  DateTime _dateOnly(DateTime date) =>
+      DateTime(date.year, date.month, date.day);
+
+  bool _sameDate(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+
+  List<Deadline> _deadlinesFor(DateTime date) =>
+      widget.deadlines
+          .where((deadline) => _sameDate(deadline.dueDate, date))
+          .toList()
+        ..sort((a, b) => a.priority.compareTo(b.priority));
+
+  void _changeMonth(int offset) {
+    setState(() {
+      _visibleMonth = DateTime(
+        _visibleMonth.year,
+        _visibleMonth.month + offset,
+      );
+      _selectedDate = DateTime(_visibleMonth.year, _visibleMonth.month, 1);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final firstWeekday = DateTime(
+      _visibleMonth.year,
+      _visibleMonth.month,
+      1,
+    ).weekday;
+    final daysInMonth = DateTime(
+      _visibleMonth.year,
+      _visibleMonth.month + 1,
+      0,
+    ).day;
+    final leadingDays = firstWeekday - 1;
+    final totalCells = ((leadingDays + daysInMonth) / 7).ceil() * 7;
+    const monthNames = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
+
+    final selectedDeadlines = _deadlinesFor(_selectedDate);
+
+    return SafeArea(
+      top: false,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Calendar',
+                  style: Theme.of(context).textTheme.headlineMedium,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Previous month',
+                onPressed: () => _changeMonth(-1),
+                icon: const Icon(Icons.chevron_left_rounded),
+              ),
+              Text(
+                '${monthNames[_visibleMonth.month - 1]} ${_visibleMonth.year}',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              IconButton(
+                tooltip: 'Next month',
+                onPressed: () => _changeMonth(1),
+                icon: const Icon(Icons.chevron_right_rounded),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                children: [
+                  const Row(
+                    children: [
+                      Expanded(child: Center(child: Text('Mon'))),
+                      Expanded(child: Center(child: Text('Tue'))),
+                      Expanded(child: Center(child: Text('Wed'))),
+                      Expanded(child: Center(child: Text('Thu'))),
+                      Expanded(child: Center(child: Text('Fri'))),
+                      Expanded(child: Center(child: Text('Sat'))),
+                      Expanded(child: Center(child: Text('Sun'))),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: totalCells,
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 7,
+                          mainAxisSpacing: 4,
+                          crossAxisSpacing: 4,
+                          childAspectRatio: 1,
+                        ),
+                    itemBuilder: (context, index) {
+                      final dayNumber = index - leadingDays + 1;
+                      if (dayNumber < 1 || dayNumber > daysInMonth) {
+                        return const SizedBox();
+                      }
+                      final date = DateTime(
+                        _visibleMonth.year,
+                        _visibleMonth.month,
+                        dayNumber,
+                      );
+                      final deadlines = _deadlinesFor(date);
+                      final selected = _sameDate(date, _selectedDate);
+                      final hasOverdue = deadlines.any(
+                        (deadline) =>
+                            !deadline.completed &&
+                            _dateOnly(deadline.dueDate)
+                                .isBefore(_dateOnly(DateTime.now())),
+                      );
+                      final hasImportant = deadlines.any(
+                        (deadline) => deadline.priority == 'High',
+                      );
+                      final hasCompleted = deadlines.any(
+                        (deadline) => deadline.completed,
+                      );
+
+                      return InkWell(
+                        key: Key(
+                          'calendar_day_${date.year}_${date.month}_${date.day}',
+                        ),
+                        onTap: () {
+                          setState(() {
+                            _selectedDate = date;
+                          });
+                        },
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: selected
+                                ? colorScheme.primaryContainer
+                                : deadlines.isEmpty
+                                ? null
+                                : colorScheme.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(12),
+                            border: hasOverdue
+                                ? Border.all(
+                                    color: const Color(0xFFB54737),
+                                    width: 1.5,
+                                  )
+                                : hasImportant
+                                ? Border.all(
+                                    color: colorScheme.primary,
+                                    width: 1.5,
+                                  )
+                                : null,
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                '$dayNumber',
+                                style: TextStyle(
+                                  fontWeight: selected
+                                      ? FontWeight.w800
+                                      : FontWeight.w500,
+                                  color: hasOverdue
+                                      ? const Color(0xFFB54737)
+                                      : colorScheme.onSurface,
+                                ),
+                              ),
+                              if (deadlines.isNotEmpty)
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Container(
+                                      width: 5,
+                                      height: 5,
+                                      decoration: BoxDecoration(
+                                        color: hasCompleted
+                                            ? const Color(0xFF177B56)
+                                            : hasOverdue
+                                            ? const Color(0xFFB54737)
+                                            : colorScheme.primary,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    if (deadlines.length > 1) ...[
+                                      const SizedBox(width: 3),
+                                      Text(
+                                        '${deadlines.length}',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelSmall,
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Deadlines for ${_selectedDate.day} ${monthNames[_selectedDate.month - 1]}',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 10),
+          if (selectedDeadlines.isEmpty)
+            const Card(
+              child: Padding(
+                padding: EdgeInsets.all(20),
+                child: Text(
+                  'No deadlines on this date.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            )
+          else
+            ...selectedDeadlines.map(
+              (deadline) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Card(
+                  child: ListTile(
+                    key: Key(
+                      'calendar_deadline_${deadline.id ?? deadline.title}',
+                    ),
+                    onTap: () => widget.onOpenDeadline(context, deadline),
+                    leading: Icon(
+                      deadline.completed
+                          ? Icons.check_circle_rounded
+                          : Icons.event_rounded,
+                      color: deadline.completed
+                          ? const Color(0xFF177B56)
+                          : deadline.priority == 'High'
+                          ? const Color(0xFFB54737)
+                          : colorScheme.primary,
+                    ),
+                    title: Text(deadline.title),
+                    subtitle: Text(
+                      '${deadline.category}  ·  ${deadline.statusAt(DateTime.now()).label}',
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class MyHomePage extends StatefulWidget {
   const MyHomePage({
     super.key,
@@ -1462,7 +1777,6 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _searchController.dispose();
-    _repository.close();
     super.dispose();
   }
 
@@ -1779,6 +2093,10 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
             ),
           ),
           _buildDeadlinesTab(context, colorScheme),
+          CalendarView(
+            deadlines: _deadlines,
+            onOpenDeadline: _openDeadlineDetails,
+          ),
           _buildExploreTab(context, colorScheme),
           _buildProfileTab(context, colorScheme),
         ],
@@ -1798,6 +2116,11 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
             label: 'My Deadlines',
           ),
           NavigationDestination(
+            icon: Icon(Icons.calendar_month_outlined),
+            selectedIcon: Icon(Icons.calendar_month_rounded),
+            label: 'Calendar',
+          ),
+          NavigationDestination(
             icon: Icon(Icons.explore_outlined),
             selectedIcon: Icon(Icons.explore_rounded),
             label: 'Explore Services',
@@ -1814,21 +2137,14 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
 
   Widget _buildDeadlinesTab(BuildContext context, ColorScheme colorScheme) {
     final now = DateTime.now();
-    final sorted = _deadlines.where((deadline) {
-      final matchesSearch =
-          _searchQuery.isEmpty ||
-          deadline.title.toLowerCase().contains(_searchQuery.toLowerCase());
-      final matchesCategory =
-          _categoryFilter == 'All' || deadline.category == _categoryFilter;
-      final matchesPriority =
-          _priorityFilter == 'All' || deadline.priority == _priorityFilter;
-      final matchesStatus =
-          _statusFilter == null || deadline.statusAt(now) == _statusFilter;
-      return matchesSearch &&
-          matchesCategory &&
-          matchesPriority &&
-          matchesStatus;
-    }).toList()..sort((a, b) => a.dueDate.compareTo(b.dueDate));
+    final sorted = filterAndSortDeadlines(
+      _deadlines,
+      search: _searchQuery,
+      category: _categoryFilter,
+      priority: _priorityFilter,
+      status: _statusFilter,
+      now: now,
+    );
     return SafeArea(
       top: false,
       child: Stack(
