@@ -901,15 +901,13 @@ class DeadlineDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final now = DateTime.now();
-    final status = deadline.completed
-        ? 'Completed'
-        : deadline.dueDate.isBefore(now)
-        ? 'Overdue'
-        : 'Upcoming';
-    final statusColor = deadline.completed
+    final status = deadline.statusAt(now);
+    final statusColor = status == DeadlineStatus.completed
         ? const Color(0xFF177B56)
-        : status == 'Overdue'
+        : status == DeadlineStatus.overdue
         ? const Color(0xFFB54737)
+        : status == DeadlineStatus.dueSoon
+        ? const Color(0xFFB7791F)
         : colorScheme.primary;
 
     return Scaffold(
@@ -950,7 +948,7 @@ class DeadlineDetailScreen extends StatelessWidget {
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Text(
-                        status,
+                        status.label,
                         style: Theme.of(context).textTheme.labelLarge?.copyWith(
                           color: statusColor,
                           fontWeight: FontWeight.w800,
@@ -1413,21 +1411,16 @@ class MyHomePage extends StatefulWidget {
   State<MyHomePage> createState() => _MyHomePageState();
 }
 
-class _MyHomePageState extends State<MyHomePage> {
+class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   String _name = 'there';
   List<Deadline> _deadlines = [];
   int _selectedTab = 0;
   final _repository = DeadlineRepository();
 
   @override
-  void dispose() {
-    _repository.close();
-    super.dispose();
-  }
-
-  @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final now = DateTime.now();
     _deadlines = [
       Deadline(
@@ -1458,6 +1451,20 @@ class _MyHomePageState extends State<MyHomePage> {
       ),
     ];
     _loadDashboardData();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _repository.close();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadDashboardData();
+    }
   }
 
   Future<void> _loadDashboardData() async {
@@ -1591,13 +1598,24 @@ class _MyHomePageState extends State<MyHomePage> {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final now = DateTime.now();
-    final completed = _deadlines.where((item) => item.completed).length;
-    final overdue = _deadlines
-        .where((item) => !item.completed && item.dueDate.isBefore(now))
-        .length;
-    final upcoming = _deadlines
-        .where((item) => !item.completed && !item.dueDate.isBefore(now))
-        .length;
+    final statusCounts = {
+      DeadlineStatus.completed: _deadlines
+          .where((item) => item.statusAt(now) == DeadlineStatus.completed)
+          .length,
+      DeadlineStatus.overdue: _deadlines
+          .where((item) => item.statusAt(now) == DeadlineStatus.overdue)
+          .length,
+      DeadlineStatus.dueSoon: _deadlines
+          .where((item) => item.statusAt(now) == DeadlineStatus.dueSoon)
+          .length,
+      DeadlineStatus.upcoming: _deadlines
+          .where((item) => item.statusAt(now) == DeadlineStatus.upcoming)
+          .length,
+    };
+    final completed = statusCounts[DeadlineStatus.completed]!;
+    final overdue = statusCounts[DeadlineStatus.overdue]!;
+    final dueSoon = statusCounts[DeadlineStatus.dueSoon]!;
+    final upcoming = statusCounts[DeadlineStatus.upcoming]!;
     final recent = [..._deadlines]
       ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
 
@@ -1687,6 +1705,13 @@ class _MyHomePageState extends State<MyHomePage> {
                             iconColor: colorScheme.onSecondaryContainer,
                           ),
                           _SummaryCard(
+                            title: 'Due Soon',
+                            value: '$dueSoon',
+                            icon: Icons.notification_important_rounded,
+                            color: const Color(0xFFFFF4D6),
+                            iconColor: const Color(0xFFB7791F),
+                          ),
+                          _SummaryCard(
                             title: 'Completed',
                             value: '$completed',
                             icon: Icons.check_circle_rounded,
@@ -1731,7 +1756,7 @@ class _MyHomePageState extends State<MyHomePage> {
                                   ),
                                   title: Text(deadline.title),
                                   subtitle: Text(
-                                    '${deadline.category}  ·  ${_formatDate(deadline.dueDate)}',
+                                    '${deadline.category}  ·  ${_formatDate(deadline.dueDate)}  ·  ${deadline.statusAt(DateTime.now()).label}',
                                   ),
                                   trailing: Checkbox(
                                     value: deadline.completed,
@@ -1812,7 +1837,7 @@ class _MyHomePageState extends State<MyHomePage> {
                       ),
                       title: Text(deadline.title),
                       subtitle: Text(
-                        '${deadline.category}  ·  ${_formatDate(deadline.dueDate)}',
+                        '${deadline.category}  ·  ${_formatDate(deadline.dueDate)}  ·  ${deadline.statusAt(DateTime.now()).label}',
                       ),
                       trailing: Checkbox(
                         value: deadline.completed,

@@ -1,3 +1,20 @@
+enum DeadlineStatus { upcoming, dueSoon, overdue, completed }
+
+extension DeadlineStatusLabel on DeadlineStatus {
+  String get label {
+    switch (this) {
+      case DeadlineStatus.upcoming:
+        return 'Upcoming';
+      case DeadlineStatus.dueSoon:
+        return 'Due Soon';
+      case DeadlineStatus.overdue:
+        return 'Overdue';
+      case DeadlineStatus.completed:
+        return 'Completed';
+    }
+  }
+}
+
 class Deadline {
   Deadline(
     this.title,
@@ -21,17 +38,15 @@ class Deadline {
   final String? notes;
   bool completed;
 
-  Map<String, dynamic> toJson() => {
-    'id': id,
-    'title': title,
-    'category': category,
-    'dueDate': dueDate.toIso8601String(),
-    'applicationDate': applicationDate?.toIso8601String(),
-    'description': description,
-    'priority': priority,
-    'notes': notes,
-    'completed': completed,
-  };
+  DeadlineStatus statusAt(DateTime now) {
+    if (completed) return DeadlineStatus.completed;
+
+    final today = DateTime(now.year, now.month, now.day);
+    final due = DateTime(dueDate.year, dueDate.month, dueDate.day);
+    if (due.isBefore(today)) return DeadlineStatus.overdue;
+    if (due.difference(today).inDays <= 7) return DeadlineStatus.dueSoon;
+    return DeadlineStatus.upcoming;
+  }
 
   Deadline copyWith({
     int? id,
@@ -56,4 +71,16 @@ class Deadline {
       completed: completed ?? this.completed,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'category': category,
+    'dueDate': dueDate.toIso8601String(),
+    'applicationDate': applicationDate?.toIso8601String(),
+    'description': description,
+    'priority': priority,
+    'notes': notes,
+    'completed': completed,
+  };
 }

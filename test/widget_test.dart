@@ -11,6 +11,54 @@ void main() {
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
 
+  test('Deadline status conditions use current date', () {
+    final now = DateTime(2026, 12, 24);
+
+    final upcoming = Deadline('Upcoming', 'Tax', DateTime(2027, 1, 31));
+    expect(upcoming.statusAt(now), DeadlineStatus.upcoming);
+
+    final dueSoon = Deadline('Due Soon', 'Tax', DateTime(2026, 12, 29));
+    expect(dueSoon.statusAt(now), DeadlineStatus.dueSoon);
+
+    final dueToday = Deadline('Due Today', 'Tax', DateTime(2026, 12, 24));
+    expect(dueToday.statusAt(now), DeadlineStatus.dueSoon);
+
+    final overdue = Deadline('Overdue', 'Tax', DateTime(2026, 12, 23));
+    expect(overdue.statusAt(now), DeadlineStatus.overdue);
+
+    final completed = Deadline(
+      'Completed',
+      'Tax',
+      DateTime(2026, 12, 1),
+      completed: true,
+    );
+    expect(completed.statusAt(now), DeadlineStatus.completed);
+
+    final changedDueDate = overdue.copyWith(dueDate: DateTime(2027, 1, 15));
+    expect(changedDueDate.statusAt(now), DeadlineStatus.upcoming);
+  });
+
+  testWidgets('Deadline detail shows calculated Due Soon status', (
+    WidgetTester tester,
+  ) async {
+    final now = DateTime.now();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DeadlineDetailScreen(
+          deadline: Deadline(
+            'Renew Passport',
+            'Identity Documents',
+            DateTime(now.year, now.month, now.day + 3),
+          ),
+          onEdit: (_) async {},
+          onDelete: (_) async {},
+        ),
+      ),
+    );
+
+    expect(find.text('Due Soon'), findsOneWidget);
+  });
+
   Future<void> openApp(WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const MyApp());
@@ -52,6 +100,7 @@ void main() {
 
     expect(find.text('Total deadlines'), findsOneWidget);
     expect(find.text('Upcoming'), findsOneWidget);
+    expect(find.text('Due Soon'), findsOneWidget);
     expect(find.text('Completed'), findsOneWidget);
     expect(find.text('Overdue'), findsOneWidget);
     expect(find.text('Upcoming deadlines'), findsOneWidget);
