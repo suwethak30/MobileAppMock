@@ -87,7 +87,7 @@ void main() {
     await tester.tap(find.text('Explore Services'));
     await tester.pump();
     expect(find.text('Explore Services'), findsWidgets);
-    expect(find.text('Tax Services'), findsOneWidget);
+    expect(find.text('Tax'), findsOneWidget);
 
     await tester.tap(find.text('Profile'));
     await tester.pump();
@@ -129,6 +129,31 @@ void main() {
     Navigator.of(tester.element(find.byType(AddDeadlineScreen))).pop();
     await tester.pumpAndSettle();
     expect(find.text('My Deadlines'), findsWidgets);
+  });
+
+  testWidgets('Government categories are available for deadline creation', (
+    WidgetTester tester,
+  ) async {
+    await openApp(tester);
+    await tester.tap(find.text('Explore Services'));
+    await tester.pump();
+    expect(find.text('Education'), findsOneWidget);
+    expect(find.text('Identity Documents'), findsOneWidget);
+    expect(find.text('Certificates'), findsOneWidget);
+    expect(find.text('Employment'), findsOneWidget);
+    expect(find.text('Banking'), findsOneWidget);
+    expect(find.text('Other Services'), findsOneWidget);
+
+    await tester.tap(find.text('My Deadlines'));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('add_deadline')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('deadline_category')));
+    await tester.pumpAndSettle();
+    expect(find.text('Education'), findsOneWidget);
+    await tester.tap(find.text('Employment').last);
+    await tester.pumpAndSettle();
   });
 
   testWidgets('Add Deadline form saves a new deadline', (

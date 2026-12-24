@@ -5,6 +5,16 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+const governmentServiceCategories = <(String, IconData)>[
+  ('Education', Icons.school_rounded),
+  ('Identity Documents', Icons.badge_rounded),
+  ('Certificates', Icons.workspace_premium_rounded),
+  ('Employment', Icons.work_rounded),
+  ('Tax', Icons.account_balance_rounded),
+  ('Banking', Icons.account_balance_wallet_rounded),
+  ('Other Services', Icons.apps_rounded),
+];
+
 void main() {
   runApp(const MyApp());
 }
@@ -980,22 +990,26 @@ class _AddDeadlineScreenState extends State<AddDeadlineScreen> {
                             labelText: 'Category',
                             prefixIcon: Icon(Icons.category_outlined),
                           ),
-                          items:
-                              const [
-                                    'Tax',
-                                    'Identity',
-                                    'Business',
-                                    'Personal',
-                                    'Property',
-                                    'Health',
-                                  ]
-                                  .map(
-                                    (category) => DropdownMenuItem(
-                                      value: category,
-                                      child: Text(category),
-                                    ),
-                                  )
-                                  .toList(),
+                          items: governmentServiceCategories
+                              .map(
+                                (category) => DropdownMenuItem(
+                                  value: category.$1,
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        category.$2,
+                                        size: 20,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .primary,
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Text(category.$1),
+                                    ],
+                                  ),
+                                ),
+                              )
+                              .toList(),
                           onChanged: (value) {
                             if (value != null) {
                               setState(() => _category = value);
@@ -1579,14 +1593,6 @@ class _MyHomePageState extends State<MyHomePage> {
   }
 
   Widget _buildExploreTab(BuildContext context, ColorScheme colorScheme) {
-    final services = [
-      ('Tax Services', Icons.account_balance_rounded),
-      ('Identity & Passport', Icons.badge_rounded),
-      ('Business Registration', Icons.business_rounded),
-      ('Vehicle Services', Icons.directions_car_rounded),
-      ('Property & Housing', Icons.home_work_rounded),
-      ('Health & Benefits', Icons.health_and_safety_rounded),
-    ];
     return SafeArea(
       top: false,
       child: ListView(
@@ -1606,7 +1612,7 @@ class _MyHomePageState extends State<MyHomePage> {
           GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            itemCount: services.length,
+            itemCount: governmentServiceCategories.length,
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 2,
               mainAxisSpacing: 12,
@@ -1620,9 +1626,12 @@ class _MyHomePageState extends State<MyHomePage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Icon(services[index].$2, color: colorScheme.primary),
+                    Icon(
+                      governmentServiceCategories[index].$2,
+                      color: colorScheme.primary,
+                    ),
                     Text(
-                      services[index].$1,
+                      governmentServiceCategories[index].$1,
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ],
