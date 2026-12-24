@@ -1415,6 +1415,11 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   String _name = 'there';
   List<Deadline> _deadlines = [];
   int _selectedTab = 0;
+  String _searchQuery = '';
+  String _categoryFilter = 'All';
+  String _priorityFilter = 'All';
+  DeadlineStatus? _statusFilter;
+  final _searchController = TextEditingController();
   final _repository = DeadlineRepository();
 
   @override
@@ -1456,6 +1461,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _searchController.dispose();
     _repository.close();
     super.dispose();
   }
@@ -1807,8 +1813,22 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   }
 
   Widget _buildDeadlinesTab(BuildContext context, ColorScheme colorScheme) {
-    final sorted = [..._deadlines]
-      ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
+    final now = DateTime.now();
+    final sorted = _deadlines.where((deadline) {
+      final matchesSearch =
+          _searchQuery.isEmpty ||
+          deadline.title.toLowerCase().contains(_searchQuery.toLowerCase());
+      final matchesCategory =
+          _categoryFilter == 'All' || deadline.category == _categoryFilter;
+      final matchesPriority =
+          _priorityFilter == 'All' || deadline.priority == _priorityFilter;
+      final matchesStatus =
+          _statusFilter == null || deadline.statusAt(now) == _statusFilter;
+      return matchesSearch &&
+          matchesCategory &&
+          matchesPriority &&
+          matchesStatus;
+    }).toList()..sort((a, b) => a.dueDate.compareTo(b.dueDate));
     return SafeArea(
       top: false,
       child: Stack(
@@ -1820,7 +1840,132 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                 'My Deadlines',
                 style: Theme.of(context).textTheme.headlineMedium,
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 16),
+              TextField(
+                key: const Key('deadline_search'),
+                controller: _searchController,
+                onChanged: (value) {
+                  setState(() {
+                    _searchQuery = value;
+                  });
+                },
+                decoration: InputDecoration(
+                  hintText: 'Search by service name',
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  suffixIcon: _searchQuery.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Clear search',
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() {
+                              _searchQuery = '';
+                            });
+                          },
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        key: const Key('category_filter'),
+                        value: _categoryFilter,
+                        items:
+                            [
+                                  'All',
+                                  ...governmentServiceCategories.map(
+                                    (item) => item.$1,
+                                  ),
+                                ]
+                                .map(
+                                  (value) => DropdownMenuItem(
+                                    value: value,
+                                    child: Text(value),
+                                  ),
+                                )
+                                .toList(),
+                        onChanged: (value) {
+                          if (value == null) return;
+                          setState(() {
+                            _categoryFilter = value;
+                          });
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        key: const Key('priority_filter'),
+                        value: _priorityFilter,
+                        items: ['All', 'Low', 'Medium', 'High']
+                            .map(
+                              (value) => DropdownMenuItem(
+                                value: value,
+                                child: Text(value),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (value) {
+                          if (value == null) return;
+                          setState(() {
+                            _priorityFilter = value;
+                          });
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        key: const Key('status_filter'),
+                        value: _statusFilter?.label ?? 'All',
+                        items:
+                            [
+                                  'All',
+                                  'Upcoming',
+                                  'Due Soon',
+                                  'Overdue',
+                                  'Completed',
+                                ]
+                                .map(
+                                  (value) => DropdownMenuItem(
+                                    value: value,
+                                    child: Text(value),
+                                  ),
+                                )
+                                .toList(),
+                        onChanged: (value) {
+                          if (value == null) return;
+                          setState(() {
+                            _statusFilter = switch (value) {
+                              'Upcoming' => DeadlineStatus.upcoming,
+                              'Due Soon' => DeadlineStatus.dueSoon,
+                              'Overdue' => DeadlineStatus.overdue,
+                              'Completed' => DeadlineStatus.completed,
+                              _ => null,
+                            };
+                          });
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (sorted.isEmpty)
+                const Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text(
+                      'No deadlines match your search.',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
               ...sorted.map(
                 (deadline) => Padding(
                   padding: const EdgeInsets.only(bottom: 10),

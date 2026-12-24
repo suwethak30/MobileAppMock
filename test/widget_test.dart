@@ -155,6 +155,39 @@ void main() {
     expect(find.text('Upcoming deadlines'), findsOneWidget);
   });
 
+  testWidgets('Deadline search and filters update the SQLite-backed list', (
+    WidgetTester tester,
+  ) async {
+    await openApp(tester);
+    await tester.tap(find.text('My Deadlines'));
+    await tester.pump();
+
+    expect(find.text('Income Tax Filing'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('deadline_search')),
+      'Passport',
+    );
+    await tester.pump();
+    expect(find.text('Passport Renewal'), findsOneWidget);
+    expect(find.text('Income Tax Filing'), findsNothing);
+
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pump();
+    expect(find.text('Income Tax Filing'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('category_filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tax').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Income Tax Filing'), findsOneWidget);
+    expect(find.text('Passport Renewal'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('priority_filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('High').last);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('Add Deadline form validates and can be cancelled', (
     WidgetTester tester,
   ) async {
