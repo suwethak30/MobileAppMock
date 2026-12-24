@@ -22,6 +22,18 @@ void main() {
 
     await tester.tap(find.text('Get Started'));
     await tester.pumpAndSettle();
+
+    expect(find.text('Welcome back'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('login_email')),
+      'user@example.com',
+    );
+    await tester.enterText(
+      find.byKey(const Key('login_password')),
+      'secure123',
+    );
+    await tester.tap(find.text('Login'));
+    await tester.pumpAndSettle();
   }
 
   testWidgets('Counter increments and theme toggle works', (
@@ -57,8 +69,10 @@ void main() {
     expect(app.darkTheme?.brightness, Brightness.dark);
   });
 
-  testWidgets('Skip button opens the main screen', (WidgetTester tester) async {
-    await tester.pumpWidget(const MyApp());
+  testWidgets('Skip button opens the login screen', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(MyApp(key: UniqueKey()));
     await tester.pump(const Duration(milliseconds: 2300));
     await tester.pumpAndSettle();
 
@@ -66,6 +80,84 @@ void main() {
     await tester.tap(find.text('Skip'));
     await tester.pumpAndSettle();
 
+    expect(find.text('Welcome back'), findsOneWidget);
+  });
+
+  testWidgets('Login form validates fields and toggles password', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(MyApp(key: UniqueKey()));
+    await tester.pump(const Duration(milliseconds: 2300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Skip'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Login'));
+    await tester.pump();
+    expect(find.text('Enter your email'), findsOneWidget);
+    expect(find.text('Enter your password'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('login_email')),
+      'invalid-email',
+    );
+    await tester.enterText(find.byKey(const Key('login_password')), '123');
+    await tester.tap(find.text('Login'));
+    await tester.pump();
+    expect(find.text('Enter a valid email address'), findsOneWidget);
+    expect(find.text('Password must be at least 6 characters'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Show password'));
+    await tester.pump();
+    expect(find.byTooltip('Hide password'), findsOneWidget);
+  });
+
+  testWidgets('Registration form validates and navigates to login', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(MyApp(key: UniqueKey()));
+    await tester.pump(const Duration(milliseconds: 2300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Skip'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Create account'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Create account'), findsWidgets);
+    await tester.tap(find.widgetWithText(FilledButton, 'Create account'));
+    await tester.pump();
+    expect(find.text('Enter your name'), findsOneWidget);
+    expect(find.text('Enter your email'), findsOneWidget);
+    expect(find.text('Create a password'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('registration_name')),
+      'Alex Taylor',
+    );
+    await tester.enterText(
+      find.byKey(const Key('registration_email')),
+      'alex@example.com',
+    );
+    await tester.enterText(
+      find.byKey(const Key('registration_password')),
+      'secure123',
+    );
+    await tester.tap(find.byTooltip('Show password'));
+    await tester.pump();
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Create account'));
+    await tester.pumpAndSettle();
     expect(find.text('0'), findsOneWidget);
+
+    await tester.pumpWidget(MyApp(key: UniqueKey()));
+    await tester.pump(const Duration(milliseconds: 2300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Skip'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Create account'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    expect(find.text('Welcome back'), findsOneWidget);
   });
 }
