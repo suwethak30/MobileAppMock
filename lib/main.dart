@@ -344,10 +344,54 @@ class _SplashScreenState extends State<SplashScreen>
   }
 }
 
-class OnboardingPage extends StatelessWidget {
+class OnboardingPage extends StatefulWidget {
   const OnboardingPage({super.key, required this.onGetStarted});
 
   final VoidCallback onGetStarted;
+
+  @override
+  State<OnboardingPage> createState() => _OnboardingPageState();
+}
+
+class _OnboardingPageState extends State<OnboardingPage> {
+  final PageController _controller = PageController();
+  int _currentPage = 0;
+
+  static const _pages = [
+    (
+      title: 'Track Government Deadlines',
+      description:
+          'See every filing, renewal and due date in one clear timeline.',
+      icon: Icons.event_available_rounded,
+    ),
+    (
+      title: 'Organize Important Documents',
+      description: 'Keep records, receipts and government forms safely grouped and easy to find.',
+      icon: Icons.folder_copy_rounded,
+    ),
+    (
+      title: 'Stay Updated',
+      description: 'Receive timely reminders so important deadlines never catch you by surprise.',
+      icon: Icons.notifications_active_rounded,
+    ),
+  ];
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _nextPage() {
+    if (_currentPage == _pages.length - 1) {
+      widget.onGetStarted();
+      return;
+    }
+    _controller.nextPage(
+      duration: const Duration(milliseconds: 420),
+      curve: Curves.easeOutCubic,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -358,58 +402,113 @@ class OnboardingPage extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Align(
                 alignment: Alignment.topRight,
-                child: Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Icon(
-                    Icons.auto_awesome_rounded,
-                    color: colorScheme.primary,
-                  ),
+                child: TextButton(
+                  onPressed: widget.onGetStarted,
+                  child: const Text('Skip'),
                 ),
               ),
-              const Spacer(),
-              Center(
-                child: Container(
-                  width: 96,
-                  height: 96,
-                  decoration: BoxDecoration(
-                    color: colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(28),
-                  ),
-                  child: Icon(
-                    Icons.notifications_active_rounded,
-                    size: 48,
-                    color: colorScheme.primary,
-                  ),
+              Expanded(
+                child: PageView.builder(
+                  controller: _controller,
+                  onPageChanged: (index) {
+                    setState(() {
+                      _currentPage = index;
+                    });
+                  },
+                  itemCount: _pages.length,
+                  itemBuilder: (context, index) {
+                    final page = _pages[index];
+                    return Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 210,
+                          height: 210,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                colorScheme.primaryContainer,
+                                colorScheme.secondaryContainer,
+                              ],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: BorderRadius.circular(64),
+                          ),
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              Container(
+                                width: 132,
+                                height: 132,
+                                decoration: BoxDecoration(
+                                  color: colorScheme.surface.withValues(
+                                    alpha: 0.92,
+                                  ),
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              Icon(
+                                page.icon,
+                                size: 72,
+                                color: colorScheme.primary,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 36),
+                        Text(
+                          page.title,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.headlineMedium,
+                        ),
+                        const SizedBox(height: 12),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Text(
+                            page.description,
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodyLarge
+                                ?.copyWith(
+                                  color: colorScheme.onSurfaceVariant,
+                                  height: 1.5,
+                                ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
-              const SizedBox(height: 32),
-              Text(
-                'Stay ahead of every deadline',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.headlineMedium,
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(_pages.length, (index) {
+                  final selected = index == _currentPage;
+                  return AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    margin: const EdgeInsets.symmetric(horizontal: 4),
+                    width: selected ? 24 : 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? colorScheme.primary
+                          : colorScheme.primary.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  );
+                }),
               ),
-              const SizedBox(height: 12),
-              Text(
-                'Keep government filings, renewals and important dates organized in one calm, simple place.',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyLarge
-                    ?.copyWith(color: colorScheme.onSurfaceVariant),
-              ),
-              const Spacer(),
+              const SizedBox(height: 24),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton(
-                  onPressed: onGetStarted,
-                  child: const Text('Get started'),
+                  onPressed: _nextPage,
+                  child: Text(
+                    _currentPage == _pages.length - 1 ? 'Get Started' : 'Next',
+                  ),
                 ),
               ),
             ],
