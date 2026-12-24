@@ -73,6 +73,32 @@ void main() {
     expect(app.darkTheme?.brightness, Brightness.dark);
   });
 
+  testWidgets('Bottom navigation opens and preserves selected tabs', (
+    WidgetTester tester,
+  ) async {
+    await openApp(tester);
+
+    expect(find.text('Home'), findsOneWidget);
+    await tester.tap(find.text('My Deadlines'));
+    await tester.pump();
+    expect(find.text('My Deadlines'), findsWidgets);
+    expect(find.text('Income Tax Filing'), findsOneWidget);
+
+    await tester.tap(find.text('Explore Services'));
+    await tester.pump();
+    expect(find.text('Explore Services'), findsWidgets);
+    expect(find.text('Tax Services'), findsOneWidget);
+
+    await tester.tap(find.text('Profile'));
+    await tester.pump();
+    expect(find.text('Profile'), findsWidgets);
+    expect(find.text('Deadline tracker'), findsOneWidget);
+
+    await tester.tap(find.text('Home'));
+    await tester.pump();
+    expect(find.text('Upcoming deadlines'), findsOneWidget);
+  });
+
   testWidgets('Skip button opens the login screen', (
     WidgetTester tester,
   ) async {

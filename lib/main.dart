@@ -948,19 +948,17 @@ class MyHomePage extends StatefulWidget {
     required this.onToggleTheme,
     required this.isDarkMode,
   });
-
   final String title;
   final VoidCallback onToggleTheme;
   final bool isDarkMode;
-
   @override
   State<MyHomePage> createState() => _MyHomePageState();
 }
 
 class _MyHomePageState extends State<MyHomePage> {
-  bool _loading = false;
   String _name = 'there';
   List<_Deadline> _deadlines = [];
+  int _selectedTab = 0;
 
   @override
   void initState() {
@@ -1001,65 +999,29 @@ class _MyHomePageState extends State<MyHomePage> {
     final prefs = await SharedPreferences.getInstance();
     final storedName = prefs.getString('duevia_name');
     final storedDeadlines = prefs.getStringList('duevia_deadlines');
-
-    List<_Deadline> deadlines;
-    if (storedDeadlines == null) {
-      final now = DateTime.now();
-      deadlines = [
-        _Deadline(
-          'Income Tax Filing',
-          'Tax',
-          DateTime(now.year, now.month, now.day + 2),
-        ),
-        _Deadline(
-          'Passport Renewal',
-          'Identity',
-          DateTime(now.year, now.month, now.day + 7),
-        ),
-        _Deadline(
-          'Business Registration',
-          'Business',
-          DateTime(now.year, now.month, now.day - 3),
-        ),
-        _Deadline(
-          'Vehicle Insurance',
-          'Personal',
-          DateTime(now.year, now.month, now.day + 14),
-        ),
-        _Deadline(
-          'Property Tax Receipt',
-          'Tax',
-          DateTime(now.year, now.month, now.day - 8),
-          completed: true,
-        ),
-      ];
-      await prefs.setStringList(
-        'duevia_deadlines',
-        deadlines.map((deadline) => jsonEncode(deadline.toJson())).toList(),
-      );
-    } else {
-      deadlines = storedDeadlines
+    if (storedDeadlines != null) {
+      _deadlines = storedDeadlines
           .map(
             (item) =>
                 _Deadline.fromJson(jsonDecode(item) as Map<String, dynamic>),
           )
           .toList();
+    } else {
+      await prefs.setStringList(
+        'duevia_deadlines',
+        _deadlines.map((item) => jsonEncode(item.toJson())).toList(),
+      );
     }
-
     if (!mounted) return;
     setState(() {
       _name = storedName?.trim().isNotEmpty == true
           ? storedName!.trim().split(' ').first
           : 'there';
-      _deadlines = deadlines;
-      _loading = false;
     });
   }
 
   Future<void> _toggleDeadline(_Deadline deadline) async {
-    setState(() {
-      deadline.completed = !deadline.completed;
-    });
+    setState(() => deadline.completed = !deadline.completed);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(
       'duevia_deadlines',
@@ -1085,7 +1047,7 @@ class _MyHomePageState extends State<MyHomePage> {
     final upcoming = _deadlines
         .where((item) => !item.completed && !item.dueDate.isBefore(now))
         .length;
-    final recentDeadlines = [..._deadlines]
+    final recent = [..._deadlines]
       ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
 
     return Scaffold(
@@ -1127,140 +1089,289 @@ class _MyHomePageState extends State<MyHomePage> {
           ),
         ],
       ),
-      body: SafeArea(
-        top: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (_loading)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 80),
-                      child: Center(child: CircularProgressIndicator()),
-                    )
-                  else ...[
-                    Text(
-                      '$_greeting, $_name',
-                      style: Theme.of(context).textTheme.headlineMedium,
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Here is your deadline overview',
-                      style: Theme.of(context).textTheme.bodyLarge
-                          ?.copyWith(color: colorScheme.onSurfaceVariant),
-                    ),
-                    const SizedBox(height: 20),
-                    GridView.count(
-                      crossAxisCount: 2,
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      mainAxisSpacing: 12,
-                      crossAxisSpacing: 12,
-                      childAspectRatio: 1.25,
-                      children: [
-                        _SummaryCard(
-                          title: 'Total deadlines',
-                          value: '${_deadlines.length}',
-                          icon: Icons.calendar_month_rounded,
-                          color: colorScheme.primaryContainer,
-                          iconColor: colorScheme.primary,
-                        ),
-                        _SummaryCard(
-                          title: 'Upcoming',
-                          value: '$upcoming',
-                          icon: Icons.schedule_rounded,
-                          color: colorScheme.secondaryContainer,
-                          iconColor: colorScheme.onSecondaryContainer,
-                        ),
-                        _SummaryCard(
-                          title: 'Completed',
-                          value: '$completed',
-                          icon: Icons.check_circle_rounded,
-                          color: const Color(0xFFE3F5ED),
-                          iconColor: const Color(0xFF177B56),
-                        ),
-                        _SummaryCard(
-                          title: 'Overdue',
-                          value: '$overdue',
-                          icon: Icons.warning_rounded,
-                          color: const Color(0xFFFFECE8),
-                          iconColor: const Color(0xFFB54737),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 24),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Upcoming deadlines',
-                            style: Theme.of(context).textTheme.titleLarge,
+      body: IndexedStack(
+        index: _selectedTab,
+        children: [
+          SafeArea(
+            top: false,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        '$_greeting, $_name',
+                        style: Theme.of(context).textTheme.headlineMedium,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Here is your deadline overview',
+                        style: Theme.of(context).textTheme.bodyLarge
+                            ?.copyWith(color: colorScheme.onSurfaceVariant),
+                      ),
+                      const SizedBox(height: 20),
+                      GridView.count(
+                        crossAxisCount: 2,
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        mainAxisSpacing: 12,
+                        crossAxisSpacing: 12,
+                        childAspectRatio: 1.25,
+                        children: [
+                          _SummaryCard(
+                            title: 'Total deadlines',
+                            value: '${_deadlines.length}',
+                            icon: Icons.calendar_month_rounded,
+                            color: colorScheme.primaryContainer,
+                            iconColor: colorScheme.primary,
                           ),
-                        ),
-                        Icon(
-                          Icons.arrow_forward_rounded,
-                          color: colorScheme.primary,
-                          size: 20,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    ...recentDeadlines
-                        .take(5)
-                        .map(
-                          (deadline) => Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: Card(
-                              child: ListTile(
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 8,
-                                ),
-                                leading: Container(
-                                  width: 48,
-                                  height: 48,
-                                  decoration: BoxDecoration(
-                                    color: deadline.completed
-                                        ? const Color(0xFFE3F5ED)
-                                        : colorScheme.primaryContainer,
-                                    borderRadius: BorderRadius.circular(14),
+                          _SummaryCard(
+                            title: 'Upcoming',
+                            value: '$upcoming',
+                            icon: Icons.schedule_rounded,
+                            color: colorScheme.secondaryContainer,
+                            iconColor: colorScheme.onSecondaryContainer,
+                          ),
+                          _SummaryCard(
+                            title: 'Completed',
+                            value: '$completed',
+                            icon: Icons.check_circle_rounded,
+                            color: const Color(0xFFE3F5ED),
+                            iconColor: const Color(0xFF177B56),
+                          ),
+                          _SummaryCard(
+                            title: 'Overdue',
+                            value: '$overdue',
+                            icon: Icons.warning_rounded,
+                            color: const Color(0xFFFFECE8),
+                            iconColor: const Color(0xFFB54737),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 24),
+                      Text(
+                        'Upcoming deadlines',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      const SizedBox(height: 12),
+                      ...recent
+                          .take(5)
+                          .map(
+                            (deadline) => Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: Card(
+                                child: ListTile(
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 8,
                                   ),
-                                  child: Icon(
+                                  leading: Icon(
                                     deadline.completed
-                                        ? Icons.check_rounded
-                                        : Icons.description_rounded,
+                                        ? Icons.check_circle_rounded
+                                        : Icons.event_rounded,
                                     color: deadline.completed
                                         ? const Color(0xFF177B56)
                                         : colorScheme.primary,
                                   ),
-                                ),
-                                title: Text(
-                                  deadline.title,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .titleMedium,
-                                ),
-                                subtitle: Text(
-                                  '${deadline.category}  ·  ${_formatDate(deadline.dueDate)}',
-                                ),
-                                trailing: Checkbox(
-                                  value: deadline.completed,
-                                  onChanged: (_) => _toggleDeadline(deadline),
+                                  title: Text(deadline.title),
+                                  subtitle: Text(
+                                    '${deadline.category}  ·  ${_formatDate(deadline.dueDate)}',
+                                  ),
+                                  trailing: Checkbox(
+                                    value: deadline.completed,
+                                    onChanged: (_) => _toggleDeadline(deadline),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          _buildDeadlinesTab(context, colorScheme),
+          _buildExploreTab(context, colorScheme),
+          _buildProfileTab(context, colorScheme),
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _selectedTab,
+        onDestinationSelected: (index) => setState(() => _selectedTab = index),
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home_rounded),
+            label: 'Home',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.event_note_outlined),
+            selectedIcon: Icon(Icons.event_note_rounded),
+            label: 'My Deadlines',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.explore_outlined),
+            selectedIcon: Icon(Icons.explore_rounded),
+            label: 'Explore Services',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.person_outline_rounded),
+            selectedIcon: Icon(Icons.person_rounded),
+            label: 'Profile',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDeadlinesTab(BuildContext context, ColorScheme colorScheme) {
+    final sorted = [..._deadlines]
+      ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
+    return SafeArea(
+      top: false,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
+        children: [
+          Text(
+            'My Deadlines',
+            style: Theme.of(context).textTheme.headlineMedium,
+          ),
+          const SizedBox(height: 18),
+          ...sorted.map(
+            (deadline) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Card(
+                child: ListTile(
+                  leading: Icon(
+                    deadline.completed
+                        ? Icons.check_circle_rounded
+                        : Icons.event_rounded,
+                    color: deadline.completed
+                        ? const Color(0xFF177B56)
+                        : colorScheme.primary,
+                  ),
+                  title: Text(deadline.title),
+                  subtitle: Text(
+                    '${deadline.category}  ·  ${_formatDate(deadline.dueDate)}',
+                  ),
+                  trailing: Checkbox(
+                    value: deadline.completed,
+                    onChanged: (_) => _toggleDeadline(deadline),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildExploreTab(BuildContext context, ColorScheme colorScheme) {
+    final services = [
+      ('Tax Services', Icons.account_balance_rounded),
+      ('Identity & Passport', Icons.badge_rounded),
+      ('Business Registration', Icons.business_rounded),
+      ('Vehicle Services', Icons.directions_car_rounded),
+      ('Property & Housing', Icons.home_work_rounded),
+      ('Health & Benefits', Icons.health_and_safety_rounded),
+    ];
+    return SafeArea(
+      top: false,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
+        children: [
+          Text(
+            'Explore Services',
+            style: Theme.of(context).textTheme.headlineMedium,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Find government services and upcoming requirements.',
+            style: Theme.of(context).textTheme.bodyLarge
+                ?.copyWith(color: colorScheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 18),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: services.length,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              childAspectRatio: 1.25,
+            ),
+            itemBuilder: (context, index) => Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Icon(services[index].$2, color: colorScheme.primary),
+                    Text(
+                      services[index].$1,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
                   ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProfileTab(BuildContext context, ColorScheme colorScheme) {
+    return SafeArea(
+      top: false,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
+        children: [
+          Text('Profile', style: Theme.of(context).textTheme.headlineMedium),
+          const SizedBox(height: 18),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 32,
+                    backgroundColor: colorScheme.primaryContainer,
+                    child: Text(
+                      _name.isEmpty ? 'D' : _name[0].toUpperCase(),
+                      style: Theme.of(context).textTheme.headlineMedium,
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _name == 'there' ? 'Duevia member' : _name,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Deadline tracker',
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: colorScheme.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }
