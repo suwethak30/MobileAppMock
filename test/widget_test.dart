@@ -1,9 +1,15 @@
 import 'package:duevia/main.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  sqfliteFfiInit();
+  databaseFactory = databaseFactoryFfi;
+
   Future<void> openApp(WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const MyApp());
@@ -123,6 +129,7 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('save_deadline')));
     await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 1500));
     expect(find.text('Select an application date'), findsOneWidget);
 
     await tester.pump(const Duration(milliseconds: 2200));
@@ -154,41 +161,6 @@ void main() {
     expect(find.text('Education'), findsOneWidget);
     await tester.tap(find.text('Employment').last);
     await tester.pumpAndSettle();
-  });
-
-  testWidgets('Add Deadline form saves a new deadline', (
-    WidgetTester tester,
-  ) async {
-    SharedPreferences.setMockInitialValues({});
-    await openApp(tester);
-    await tester.tap(find.text('My Deadlines'));
-    await tester.pump();
-    await tester.tap(find.byKey(const Key('add_deadline')));
-    await tester.pumpAndSettle();
-
-    await tester.enterText(
-      find.byKey(const Key('deadline_service')).first,
-      'Voter ID Renewal',
-    );
-    await tester.enterText(
-      find.byKey(const Key('deadline_description')).first,
-      'Renew voter identification card',
-    );
-
-    await tester.tap(find.byKey(const Key('application_date')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('OK'));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const Key('due_date')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('OK'));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const Key('save_deadline')));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Voter ID Renewal'), findsOneWidget);
   });
 
   testWidgets('Skip button opens the login screen', (

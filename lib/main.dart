@@ -1,9 +1,9 @@
 import 'dart:async';
 
-import 'dart:convert';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:duevia/models/deadline.dart';
+import 'package:duevia/repositories/deadline_repository.dart';
 
 const governmentServiceCategories = <(String, IconData)>[
   ('Education', Icons.school_rounded),
@@ -938,7 +938,7 @@ class _AddDeadlineScreenState extends State<AddDeadlineScreen> {
     }
 
     Navigator.of(context).pop(
-      _Deadline(
+      Deadline(
         _serviceController.text.trim(),
         _category,
         _dueDate!,
@@ -1124,52 +1124,6 @@ class _AddDeadlineScreenState extends State<AddDeadlineScreen> {
   }
 }
 
-class _Deadline {
-  _Deadline(
-    this.title,
-    this.category,
-    this.dueDate, {
-    this.applicationDate,
-    this.description,
-    this.priority = 'Medium',
-    this.notes,
-    this.completed = false,
-  });
-
-  final String title;
-  final String category;
-  final DateTime dueDate;
-  final DateTime? applicationDate;
-  final String? description;
-  final String priority;
-  final String? notes;
-  bool completed;
-
-  Map<String, dynamic> toJson() => {
-    'title': title,
-    'category': category,
-    'dueDate': dueDate.toIso8601String(),
-    'applicationDate': applicationDate?.toIso8601String(),
-    'description': description,
-    'priority': priority,
-    'notes': notes,
-    'completed': completed,
-  };
-
-  factory _Deadline.fromJson(Map<String, dynamic> json) => _Deadline(
-    json['title'] as String,
-    json['category'] as String,
-    DateTime.parse(json['dueDate'] as String),
-    applicationDate: json['applicationDate'] == null
-        ? null
-        : DateTime.parse(json['applicationDate'] as String),
-    description: json['description'] as String?,
-    priority: json['priority'] as String? ?? 'Medium',
-    notes: json['notes'] as String?,
-    completed: json['completed'] as bool,
-  );
-}
-
 class _SummaryCard extends StatelessWidget {
   const _SummaryCard({
     required this.title,
@@ -1248,35 +1202,42 @@ class MyHomePage extends StatefulWidget {
 
 class _MyHomePageState extends State<MyHomePage> {
   String _name = 'there';
-  List<_Deadline> _deadlines = [];
+  List<Deadline> _deadlines = [];
   int _selectedTab = 0;
+  final _repository = DeadlineRepository();
+
+  @override
+  void dispose() {
+    _repository.close();
+    super.dispose();
+  }
 
   @override
   void initState() {
     super.initState();
     final now = DateTime.now();
     _deadlines = [
-      _Deadline(
+      Deadline(
         'Income Tax Filing',
         'Tax',
         DateTime(now.year, now.month, now.day + 2),
       ),
-      _Deadline(
+      Deadline(
         'Passport Renewal',
         'Identity',
         DateTime(now.year, now.month, now.day + 7),
       ),
-      _Deadline(
+      Deadline(
         'Business Registration',
         'Business',
         DateTime(now.year, now.month, now.day - 3),
       ),
-      _Deadline(
+      Deadline(
         'Vehicle Insurance',
         'Personal',
         DateTime(now.year, now.month, now.day + 14),
       ),
-      _Deadline(
+      Deadline(
         'Property Tax Receipt',
         'Tax',
         DateTime(now.year, now.month, now.day - 8),
@@ -1289,51 +1250,41 @@ class _MyHomePageState extends State<MyHomePage> {
   Future<void> _loadDashboardData() async {
     final prefs = await SharedPreferences.getInstance();
     final storedName = prefs.getString('duevia_name');
-    final storedDeadlines = prefs.getStringList('duevia_deadlines');
-    if (storedDeadlines != null) {
-      _deadlines = storedDeadlines
-          .map(
-            (item) =>
-                _Deadline.fromJson(jsonDecode(item) as Map<String, dynamic>),
-          )
-          .toList();
-    } else {
-      await prefs.setStringList(
-        'duevia_deadlines',
-        _deadlines.map((item) => jsonEncode(item.toJson())).toList(),
-      );
+    var deadlines = await _repository.getAll();
+    if (deadlines.isEmpty) {
+      for (final deadline in _deadlines) {
+        await _repository.create(deadline);
+      }
+      deadlines = await _repository.getAll();
     }
     if (!mounted) return;
     setState(() {
+      _deadlines = deadlines;
       _name = storedName?.trim().isNotEmpty == true
           ? storedName!.trim().split(' ').first
           : 'there';
     });
   }
 
-  Future<void> _toggleDeadline(_Deadline deadline) async {
-    setState(() => deadline.completed = !deadline.completed);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(
-      'duevia_deadlines',
-      _deadlines.map((item) => jsonEncode(item.toJson())).toList(),
-    );
+  Future<void> _toggleDeadline(Deadline deadline) async {
+    deadline.completed = !deadline.completed;
+    await _repository.update(deadline);
+    if (!mounted) return;
+    setState(() {});
   }
 
   Future<void> _openAddDeadline(BuildContext context) async {
-    final deadline = await Navigator.of(context).push<_Deadline>(
-      MaterialPageRoute<_Deadline>(builder: (_) => const AddDeadlineScreen()),
+    final deadline = await Navigator.of(context).push<Deadline>(
+      MaterialPageRoute<Deadline>(builder: (_) => const AddDeadlineScreen()),
     );
     if (deadline == null) return;
 
+    await _repository.create(deadline);
+    final deadlines = await _repository.getAll();
+    if (!mounted) return;
     setState(() {
-      _deadlines = [..._deadlines, deadline];
+      _deadlines = deadlines;
     });
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(
-      'duevia_deadlines',
-      _deadlines.map((item) => jsonEncode(item.toJson())).toList(),
-    );
   }
 
   String get _greeting {
