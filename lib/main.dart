@@ -918,6 +918,12 @@ class DeadlineDetailScreen extends StatelessWidget {
         title: const Text('Deadline Details'),
         actions: [
           IconButton(
+            key: const Key('delete_deadline_appbar'),
+            tooltip: 'Delete deadline',
+            onPressed: () => onDelete(deadline),
+            icon: const Icon(Icons.delete_outline_rounded),
+          ),
+          IconButton(
             tooltip: 'Edit deadline',
             onPressed: () => onEdit(deadline),
             icon: const Icon(Icons.edit_outlined),
@@ -1057,6 +1063,7 @@ class _AddDeadlineScreenState extends State<AddDeadlineScreen> {
   String _priority = 'Medium';
   DateTime? _applicationDate;
   DateTime? _dueDate;
+  bool _completed = false;
 
   @override
   void initState() {
@@ -1075,6 +1082,7 @@ class _AddDeadlineScreenState extends State<AddDeadlineScreen> {
       _priority = deadline.priority;
       _applicationDate = deadline.applicationDate;
       _dueDate = deadline.dueDate;
+      _completed = deadline.completed;
     }
   }
 
@@ -1142,6 +1150,7 @@ class _AddDeadlineScreenState extends State<AddDeadlineScreen> {
         description: _descriptionController.text.trim(),
         priority: _priority,
         notes: _notesController.text.trim(),
+        completed: widget.initialDeadline?.completed ?? _completed,
       ),
     );
   }
@@ -1151,7 +1160,11 @@ class _AddDeadlineScreenState extends State<AddDeadlineScreen> {
     final colorScheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Add Deadline')),
+      appBar: AppBar(
+        title: Text(
+          widget.initialDeadline == null ? 'Add Deadline' : 'Edit Deadline',
+        ),
+      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -1304,7 +1317,11 @@ class _AddDeadlineScreenState extends State<AddDeadlineScreen> {
                           child: FilledButton(
                             key: const Key('save_deadline'),
                             onPressed: _save,
-                            child: const Text('Save'),
+                            child: Text(
+                              widget.initialDeadline == null
+                                  ? 'Save'
+                                  : 'Save Changes',
+                            ),
                           ),
                         ),
                       ],
@@ -1513,6 +1530,7 @@ class _MyHomePageState extends State<MyHomePage> {
       _deadlines = deadlines;
     });
     if (!context.mounted) return;
+    Navigator.of(context).pop();
     Navigator.of(context).pop();
   }
 

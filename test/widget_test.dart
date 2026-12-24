@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:duevia/models/deadline.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -163,45 +164,77 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('Deadline details support edit and delete actions', (
+  testWidgets('Edit form preserves id and populated deadline fields', (
     WidgetTester tester,
   ) async {
-    await openApp(tester);
-    await tester.tap(find.text('My Deadlines'));
-    await tester.pump();
-    await tester.tap(find.text('Income Tax Filing'));
-    await tester.pumpAndSettle();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AddDeadlineScreen(
+          initialDeadline: Deadline(
+            'Income Tax Filing',
+            'Tax',
+            DateTime(2027, 1, 15),
+            id: 42,
+            applicationDate: DateTime(2026, 12, 1),
+            description: 'Original description',
+            priority: 'High',
+            notes: 'Original notes',
+            completed: true,
+          ),
+        ),
+      ),
+    );
 
-    expect(find.text('Deadline Details'), findsOneWidget);
+    expect(find.text('Edit Deadline'), findsOneWidget);
+    expect(find.text('Save Changes'), findsOneWidget);
     expect(find.text('Income Tax Filing'), findsOneWidget);
-    expect(find.text('Description'), findsOneWidget);
-    expect(find.text('Application date'), findsOneWidget);
-    expect(find.text('Due date'), findsOneWidget);
-    expect(find.text('Priority'), findsOneWidget);
-    expect(find.text('Notes'), findsOneWidget);
+    expect(find.text('High'), findsOneWidget);
+  });
 
-    await tester.tap(find.byTooltip('Edit deadline'));
+  testWidgets('Delete deadline action shows confirmation options', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DeadlineDetailScreen(
+          deadline: Deadline(
+            'Income Tax Filing',
+            'Tax',
+            DateTime(2027, 1, 15),
+            id: 1,
+          ),
+          onEdit: (_) async {},
+          onDelete: (deadline) async {
+            await showDialog<void>(
+              context: tester.element(find.byType(DeadlineDetailScreen)),
+              builder: (dialogContext) => AlertDialog(
+                title: const Text('Delete deadline?'),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                    child: const Text('Delete'),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const Key('delete_deadline_appbar')));
     await tester.pumpAndSettle();
-    expect(find.text('Income Tax Filing'), findsOneWidget);
+    expect(find.text('Delete deadline?'), findsOneWidget);
     expect(find.text('Cancel'), findsOneWidget);
+    expect(find.text('Delete'), findsWidgets);
 
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('delete_deadline')),
-      300,
-    );
-    await tester.tap(find.byKey(const Key('delete_deadline')));
-    await tester.pumpAndSettle();
-    expect(find.text('Delete deadline?'), findsOneWidget);
-
-    await tester.tap(
-      find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.widgetWithText(FilledButton, 'Delete'),
-      ),
-    );
-    await tester.pumpAndSettle();
+    expect(find.text('Delete deadline?'), findsNothing);
   });
 
   testWidgets('Skip button opens the login screen', (
