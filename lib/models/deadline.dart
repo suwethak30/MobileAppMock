@@ -33,16 +33,26 @@ class Deadline {
     'completed': completed,
   };
 
-  Deadline copyWith({int? id, bool? completed}) {
+  Deadline copyWith({
+    int? id,
+    String? title,
+    String? category,
+    DateTime? dueDate,
+    DateTime? applicationDate,
+    String? description,
+    String? priority,
+    String? notes,
+    bool? completed,
+  }) {
     return Deadline(
-      title,
-      category,
-      dueDate,
+      title ?? this.title,
+      category ?? this.category,
+      dueDate ?? this.dueDate,
       id: id ?? this.id,
-      applicationDate: applicationDate,
-      description: description,
-      priority: priority,
-      notes: notes,
+      applicationDate: applicationDate ?? this.applicationDate,
+      description: description ?? this.description,
+      priority: priority ?? this.priority,
+      notes: notes ?? this.notes,
       completed: completed ?? this.completed,
     );
   }

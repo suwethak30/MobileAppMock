@@ -163,6 +163,47 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('Deadline details support edit and delete actions', (
+    WidgetTester tester,
+  ) async {
+    await openApp(tester);
+    await tester.tap(find.text('My Deadlines'));
+    await tester.pump();
+    await tester.tap(find.text('Income Tax Filing'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Deadline Details'), findsOneWidget);
+    expect(find.text('Income Tax Filing'), findsOneWidget);
+    expect(find.text('Description'), findsOneWidget);
+    expect(find.text('Application date'), findsOneWidget);
+    expect(find.text('Due date'), findsOneWidget);
+    expect(find.text('Priority'), findsOneWidget);
+    expect(find.text('Notes'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Edit deadline'));
+    await tester.pumpAndSettle();
+    expect(find.text('Income Tax Filing'), findsOneWidget);
+    expect(find.text('Cancel'), findsOneWidget);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('delete_deadline')),
+      300,
+    );
+    await tester.tap(find.byKey(const Key('delete_deadline')));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete deadline?'), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.widgetWithText(FilledButton, 'Delete'),
+      ),
+    );
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('Skip button opens the login screen', (
     WidgetTester tester,
   ) async {

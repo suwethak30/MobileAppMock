@@ -866,8 +866,183 @@ String? _emailValidator(String? value) {
   return null;
 }
 
+class DeadlineDetailScreen extends StatelessWidget {
+  const DeadlineDetailScreen({
+    super.key,
+    required this.deadline,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final Deadline deadline;
+  final Future<void> Function(Deadline deadline) onEdit;
+  final Future<void> Function(Deadline deadline) onDelete;
+
+  String _formatDate(DateTime? date) {
+    if (date == null) return 'Not set';
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    return '${months[date.month - 1]} ${date.day}, ${date.year}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final now = DateTime.now();
+    final status = deadline.completed
+        ? 'Completed'
+        : deadline.dueDate.isBefore(now)
+        ? 'Overdue'
+        : 'Upcoming';
+    final statusColor = deadline.completed
+        ? const Color(0xFF177B56)
+        : status == 'Overdue'
+        ? const Color(0xFFB54737)
+        : colorScheme.primary;
+
+    return Scaffold(
+      key: const Key('deadline_detail_screen'),
+      appBar: AppBar(
+        title: const Text('Deadline Details'),
+        actions: [
+          IconButton(
+            tooltip: 'Edit deadline',
+            onPressed: () => onEdit(deadline),
+            icon: const Icon(Icons.edit_outlined),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+          children: [
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: statusColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        status,
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                          color: statusColor,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Text(
+                      deadline.title,
+                      style: Theme.of(context).textTheme.headlineMedium,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      deadline.category,
+                      style: Theme.of(context).textTheme.titleMedium
+                          ?.copyWith(color: colorScheme.primary),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            _DetailRow(
+              icon: Icons.description_outlined,
+              label: 'Description',
+              value: deadline.description?.trim().isNotEmpty == true
+                  ? deadline.description!
+                  : 'No description',
+            ),
+            _DetailRow(
+              icon: Icons.calendar_today_outlined,
+              label: 'Application date',
+              value: _formatDate(deadline.applicationDate),
+            ),
+            _DetailRow(
+              icon: Icons.event_rounded,
+              label: 'Due date',
+              value: _formatDate(deadline.dueDate),
+            ),
+            _DetailRow(
+              icon: Icons.flag_outlined,
+              label: 'Priority',
+              value: deadline.priority,
+            ),
+            _DetailRow(
+              icon: Icons.sticky_note_2_outlined,
+              label: 'Notes',
+              value: deadline.notes?.trim().isNotEmpty == true
+                  ? deadline.notes!
+                  : 'No notes',
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              key: const Key('delete_deadline'),
+              onPressed: () => onDelete(deadline),
+              style: FilledButton.styleFrom(
+                backgroundColor: colorScheme.errorContainer,
+                foregroundColor: colorScheme.onErrorContainer,
+              ),
+              icon: const Icon(Icons.delete_outline_rounded),
+              label: const Text('Delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DetailRow extends StatelessWidget {
+  const _DetailRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        leading: Icon(icon, color: colorScheme.primary),
+        title: Text(label),
+        subtitle: Text(value),
+      ),
+    );
+  }
+}
+
 class AddDeadlineScreen extends StatefulWidget {
-  const AddDeadlineScreen({super.key});
+  const AddDeadlineScreen({super.key, this.initialDeadline});
+
+  final Deadline? initialDeadline;
 
   @override
   State<AddDeadlineScreen> createState() => _AddDeadlineScreenState();
@@ -882,6 +1057,26 @@ class _AddDeadlineScreenState extends State<AddDeadlineScreen> {
   String _priority = 'Medium';
   DateTime? _applicationDate;
   DateTime? _dueDate;
+
+  @override
+  void initState() {
+    super.initState();
+    final deadline = widget.initialDeadline;
+    if (deadline != null) {
+      _serviceController.text = deadline.title;
+      _descriptionController.text = deadline.description ?? '';
+      _notesController.text = deadline.notes ?? '';
+      _category =
+          governmentServiceCategories.any(
+            (category) => category.$1 == deadline.category,
+          )
+          ? deadline.category
+          : 'Other Services';
+      _priority = deadline.priority;
+      _applicationDate = deadline.applicationDate;
+      _dueDate = deadline.dueDate;
+    }
+  }
 
   @override
   void dispose() {
@@ -942,6 +1137,7 @@ class _AddDeadlineScreenState extends State<AddDeadlineScreen> {
         _serviceController.text.trim(),
         _category,
         _dueDate!,
+        id: widget.initialDeadline?.id,
         applicationDate: _applicationDate,
         description: _descriptionController.text.trim(),
         priority: _priority,
@@ -1287,6 +1483,85 @@ class _MyHomePageState extends State<MyHomePage> {
     });
   }
 
+  Future<void> _openDeadlineDetails(
+    BuildContext context,
+    Deadline deadline,
+  ) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => DeadlineDetailScreen(
+          deadline: deadline,
+          onEdit: (selected) => _editDeadline(context, selected),
+          onDelete: (selected) => _deleteDeadline(context, selected),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _editDeadline(BuildContext context, Deadline deadline) async {
+    final updated = await Navigator.of(context).push<Deadline>(
+      MaterialPageRoute<Deadline>(
+        builder: (_) => AddDeadlineScreen(initialDeadline: deadline),
+      ),
+    );
+    if (updated == null) return;
+
+    await _repository.update(updated);
+    final deadlines = await _repository.getAll();
+    if (!mounted) return;
+    setState(() {
+      _deadlines = deadlines;
+    });
+    if (!context.mounted) return;
+    Navigator.of(context).pop();
+  }
+
+  Future<void> _deleteDeadline(BuildContext context, Deadline deadline) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete deadline?'),
+        content: Text('This will permanently remove "${deadline.title}".'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    var deadlineId = deadline.id;
+    if (deadlineId == null) {
+      final records = await _repository.getAll();
+      deadlineId = records
+          .where(
+            (record) =>
+                record.title == deadline.title &&
+                record.category == deadline.category &&
+                record.dueDate == deadline.dueDate,
+          )
+          .firstOrNull
+          ?.id;
+    }
+    if (deadlineId == null) return;
+
+    if (context.mounted) {
+      Navigator.of(context).pop();
+    }
+    await _repository.delete(deadlineId);
+    final deadlines = await _repository.getAll();
+    if (!mounted) return;
+    setState(() {
+      _deadlines = deadlines;
+    });
+  }
+
   String get _greeting {
     final hour = DateTime.now().hour;
     if (hour < 12) return 'Good morning';
@@ -1422,6 +1697,8 @@ class _MyHomePageState extends State<MyHomePage> {
                               padding: const EdgeInsets.only(bottom: 10),
                               child: Card(
                                 child: ListTile(
+                                  onTap: () =>
+                                      _openDeadlineDetails(context, deadline),
                                   contentPadding: const EdgeInsets.symmetric(
                                     horizontal: 16,
                                     vertical: 8,
@@ -1506,6 +1783,7 @@ class _MyHomePageState extends State<MyHomePage> {
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Card(
                     child: ListTile(
+                      onTap: () => _openDeadlineDetails(context, deadline),
                       leading: Icon(
                         deadline.completed
                             ? Icons.check_circle_rounded
