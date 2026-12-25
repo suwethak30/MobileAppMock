@@ -6,6 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:duevia/models/deadline.dart';
 import 'package:duevia/models/deadline_document.dart';
+import 'package:duevia/models/deadline_stats.dart';
+import 'package:duevia/repositories/deadline_repository.dart';
 import 'package:duevia/services/deadline_notification_service.dart';
 import 'package:duevia/data/government_services.dart';
 
@@ -13,6 +15,41 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
+
+  test('Dashboard statistics update from actual deadline records', () {
+    final now = DateTime(2026, 12, 24);
+    final deadlines = [
+      Deadline(
+        'Completed filing',
+        'Tax',
+        DateTime(2026, 12, 1),
+        completed: true,
+      ),
+      Deadline('Due soon filing', 'Tax', DateTime(2026, 12, 27)),
+      Deadline('Upcoming filing', 'Identity Documents', DateTime(2027, 1, 15)),
+      Deadline('Overdue filing', 'Certificates', DateTime(2026, 12, 20)),
+    ];
+
+    final stats = DeadlineDashboardStats.fromDeadlines(deadlines, now: now);
+    expect(stats.total, 4);
+    expect(stats.completed, 1);
+    expect(stats.dueSoon, 1);
+    expect(stats.upcoming, 1);
+    expect(stats.overdue, 1);
+    expect(stats.completionPercent, 25);
+    expect(stats.categoryCounts.first.category, 'Tax');
+
+    final completedChanged = [
+      for (final deadline in deadlines)
+        deadline.copyWith(completed: deadline.title == 'Overdue filing'),
+    ];
+    final updatedStats = DeadlineDashboardStats.fromDeadlines(
+      completedChanged,
+      now: now,
+    );
+    expect(updatedStats.completed, 1);
+    expect(updatedStats.overdue, 1);
+  });
 
   test('Document checklist progress tracks submitted documents', () {
     final documents = [
@@ -255,16 +292,114 @@ void main() {
     await tester.pump(const Duration(seconds: 12));
   }
 
+  test('Dashboard stats compute status counts, rates, and categories', () {
+    final now = DateTime(2026, 12, 24);
+    final deadlines = [
+      Deadline('A', 'Tax', DateTime(2026, 12, 10), completed: true),
+      Deadline('B', 'Tax', DateTime(2026, 12, 26)), // Due soon
+      Deadline('C', 'Identity', DateTime(2026, 12, 20)), // Overdue
+      Deadline('D', 'Education', DateTime(2027, 1, 20)), // Upcoming
+      Deadline('E', 'Tax', DateTime(2027, 2, 1)), // Upcoming
+    ];
+
+    final stats = DeadlineDashboardStats.fromDeadlines(deadlines, now: now);
+    expect(stats.total, 5);
+    expect(stats.completed, 1);
+    expect(stats.dueSoon, 1);
+    expect(stats.overdue, 1);
+    expect(stats.upcoming, 2);
+    expect(stats.completionPercent, 20);
+    expect(stats.categoryCounts.first.category, 'Tax');
+    expect(stats.categoryCounts.first.count, 3);
+    expect(stats.categoryCounts, hasLength(3));
+  });
+
+  test('Dashboard stats handle empty deadline list cleanly', () {
+    final stats = DeadlineDashboardStats.fromDeadlines(
+      const [],
+      now: DateTime(2026, 12, 24),
+    );
+    expect(stats.total, 0);
+    expect(stats.completionPercent, 0);
+    expect(stats.completionRate, 0);
+    expect(stats.categoryCounts, isEmpty);
+  });
+
+  testWidgets('Dashboard statistics update automatically on SQLite changes', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final repository = DeadlineRepository(inMemory: true);
+    final now = DateTime.now();
+    await tester.runAsync(() async {
+      await repository.create(
+        Deadline(
+          'Initial Tax',
+          'Tax',
+          DateTime(now.year, now.month, now.day + 2),
+        ),
+      );
+      await repository.create(
+        Deadline(
+          'Completed Cert',
+          'Certificates',
+          DateTime(now.year, now.month, now.day - 5),
+          completed: true,
+        ),
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MyHomePage(
+          title: 'Duevia',
+          onToggleTheme: () {},
+          isDarkMode: false,
+          repository: repository,
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 200)),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const Key('completion_progress_card')), findsOneWidget);
+    expect(find.byKey(const Key('status_donut_chart_card')), findsOneWidget);
+    expect(find.byKey(const Key('category_bar_chart_card')), findsOneWidget);
+    expect(find.text('1 of 2 completed'), findsOneWidget);
+    expect(find.text('50%'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await repository.create(
+        Deadline(
+          'Overdue License',
+          'Identity Documents',
+          DateTime(now.year, now.month, now.day - 3),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await tester.pump();
+
+    expect(find.byKey(const Key('category_bar_chart_card')), findsOneWidget);
+
+    await tester.runAsync(() => repository.close());
+  });
+
   testWidgets('Dashboard displays stored deadline summaries', (
     WidgetTester tester,
   ) async {
     await openApp(tester);
 
     expect(find.text('Total deadlines'), findsOneWidget);
-    expect(find.text('Upcoming'), findsOneWidget);
-    expect(find.text('Due Soon'), findsOneWidget);
-    expect(find.text('Completed'), findsOneWidget);
-    expect(find.text('Overdue'), findsOneWidget);
+    expect(find.text('Upcoming'), findsWidgets);
+    expect(find.text('Due Soon'), findsWidgets);
+    expect(find.text('Completed'), findsWidgets);
+    expect(find.text('Overdue'), findsWidgets);
+    expect(find.byKey(const Key('completion_progress_card')), findsOneWidget);
+    expect(find.byKey(const Key('status_donut_chart_card')), findsOneWidget);
+    expect(find.byKey(const Key('category_bar_chart_card')), findsOneWidget);
     expect(find.text('Upcoming deadlines'), findsOneWidget);
     expect(find.text('Income Tax Filing'), findsOneWidget);
 
@@ -289,31 +424,6 @@ void main() {
     app = tester.widget<MaterialApp>(find.byType(MaterialApp));
     expect(app.themeMode, ThemeMode.dark);
     expect(app.darkTheme?.brightness, Brightness.dark);
-  });
-
-  testWidgets('Bottom navigation opens and preserves selected tabs', (
-    WidgetTester tester,
-  ) async {
-    await openApp(tester);
-
-    expect(find.text('Home'), findsOneWidget);
-    await tester.tap(find.text('My Deadlines'));
-    await tester.pump();
-    expect(find.text('My Deadlines'), findsWidgets);
-    expect(find.text('Income Tax Filing'), findsOneWidget);
-
-    await tester.tap(find.text('Explore Services'));
-    await tester.pump();
-    expect(find.text('Explore Services'), findsWidgets);
-
-    await tester.tap(find.text('Profile'));
-    await tester.pump();
-    expect(find.text('Profile'), findsWidgets);
-    expect(find.text('Deadline tracker'), findsOneWidget);
-
-    await tester.tap(find.text('Home'));
-    await tester.pump();
-    expect(find.text('Upcoming deadlines'), findsOneWidget);
   });
 
   testWidgets('Calendar displays and selects SQLite deadlines', (

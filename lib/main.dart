@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:duevia/models/deadline.dart';
+import 'package:duevia/models/deadline_stats.dart';
 import 'package:duevia/repositories/deadline_repository.dart';
 import 'package:duevia/models/deadline_document.dart';
 import 'package:duevia/services/deadline_notification_service.dart';
+import 'package:duevia/widgets/dashboard_charts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:duevia/data/government_services.dart';
 import 'package:duevia/models/government_service.dart';
@@ -1533,11 +1535,13 @@ class _AddDeadlineScreenState extends State<AddDeadlineScreen> {
 
 class _SummaryCard extends StatelessWidget {
   const _SummaryCard({
+    super.key,
     required this.title,
     required this.value,
     required this.icon,
     required this.color,
     required this.iconColor,
+    this.subtitle,
   });
 
   final String title;
@@ -1545,6 +1549,7 @@ class _SummaryCard extends StatelessWidget {
   final IconData icon;
   final Color color;
   final Color iconColor;
+  final String? subtitle;
 
   @override
   Widget build(BuildContext context) {
@@ -1555,20 +1560,20 @@ class _SummaryCard extends StatelessWidget {
         side: BorderSide.none,
       ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Container(
-              width: 38,
-              height: 38,
+              width: 36,
+              height: 36,
               decoration: BoxDecoration(
                 color: Theme.of(context).colorScheme.surface
-                    .withValues(alpha: 0.72),
+                    .withValues(alpha: 0.78),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Icon(icon, size: 20, color: iconColor),
+              child: Icon(icon, size: 19, color: iconColor),
             ),
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1582,8 +1587,16 @@ class _SummaryCard extends StatelessWidget {
                   title,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
+                if (subtitle != null)
+                  Text(
+                    subtitle!,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
               ],
             ),
           ],
@@ -1918,10 +1931,12 @@ class MyHomePage extends StatefulWidget {
     required this.title,
     required this.onToggleTheme,
     required this.isDarkMode,
+    this.repository,
   });
   final String title;
   final VoidCallback onToggleTheme;
   final bool isDarkMode;
+  final DeadlineRepository? repository;
   @override
   State<MyHomePage> createState() => _MyHomePageState();
 }
@@ -1935,12 +1950,18 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   String _priorityFilter = 'All';
   DeadlineStatus? _statusFilter;
   final _searchController = TextEditingController();
-  final _repository = DeadlineRepository();
+  late final DeadlineRepository _repository;
+  StreamSubscription<void>? _repositorySubscription;
+  bool _isRefreshingFromRepo = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _repository = widget.repository ?? DeadlineRepository();
+    _repositorySubscription = _repository.onChanges.listen((_) {
+      _refreshDeadlinesFromDatabase();
+    });
     final now = DateTime.now();
     _deadlines = [
       Deadline(
@@ -1976,8 +1997,23 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _repositorySubscription?.cancel();
     _searchController.dispose();
     super.dispose();
+  }
+
+  Future<void> _refreshDeadlinesFromDatabase() async {
+    if (_isRefreshingFromRepo) return;
+    _isRefreshingFromRepo = true;
+    try {
+      final deadlines = await _repository.getAll();
+      if (!mounted) return;
+      setState(() {
+        _deadlines = deadlines;
+      });
+    } finally {
+      _isRefreshingFromRepo = false;
+    }
   }
 
   @override
@@ -2247,25 +2283,13 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final now = DateTime.now();
-    final statusCounts = {
-      DeadlineStatus.completed: _deadlines
-          .where((item) => item.statusAt(now) == DeadlineStatus.completed)
-          .length,
-      DeadlineStatus.overdue: _deadlines
-          .where((item) => item.statusAt(now) == DeadlineStatus.overdue)
-          .length,
-      DeadlineStatus.dueSoon: _deadlines
-          .where((item) => item.statusAt(now) == DeadlineStatus.dueSoon)
-          .length,
-      DeadlineStatus.upcoming: _deadlines
-          .where((item) => item.statusAt(now) == DeadlineStatus.upcoming)
-          .length,
-    };
-    final completed = statusCounts[DeadlineStatus.completed]!;
-    final overdue = statusCounts[DeadlineStatus.overdue]!;
-    final dueSoon = statusCounts[DeadlineStatus.dueSoon]!;
-    final upcoming = statusCounts[DeadlineStatus.upcoming]!;
+    final stats = DeadlineDashboardStats.fromDeadlines(_deadlines, now: now);
+    final completed = stats.completed;
+    final overdue = stats.overdue;
+    final dueSoon = stats.dueSoon;
+    final upcoming = stats.upcoming;
     final recent = [..._deadlines]
       ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
 
@@ -2338,45 +2362,71 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                         physics: const NeverScrollableScrollPhysics(),
                         mainAxisSpacing: 12,
                         crossAxisSpacing: 12,
-                        childAspectRatio: 1.25,
+                        childAspectRatio: 1.2,
                         children: [
                           _SummaryCard(
+                            key: const Key('stat_total'),
                             title: 'Total deadlines',
-                            value: '${_deadlines.length}',
+                            value: '${stats.total}',
+                            subtitle: '${stats.completionPercent}% completed',
                             icon: Icons.calendar_month_rounded,
                             color: colorScheme.primaryContainer,
                             iconColor: colorScheme.primary,
                           ),
                           _SummaryCard(
+                            key: const Key('stat_upcoming'),
                             title: 'Upcoming',
                             value: '$upcoming',
+                            subtitle:
+                                '${(stats.upcomingRate * 100).round()}% of total',
                             icon: Icons.schedule_rounded,
                             color: colorScheme.secondaryContainer,
                             iconColor: colorScheme.onSecondaryContainer,
                           ),
                           _SummaryCard(
+                            key: const Key('stat_due_soon'),
                             title: 'Due Soon',
                             value: '$dueSoon',
+                            subtitle:
+                                '${(stats.dueSoonRate * 100).round()}% of total',
                             icon: Icons.notification_important_rounded,
-                            color: const Color(0xFFFFF4D6),
-                            iconColor: const Color(0xFFB7791F),
+                            color: isDark
+                                ? DueviaStatusColors.dueSoonDarkBg
+                                : DueviaStatusColors.dueSoonLightBg,
+                            iconColor: DueviaStatusColors.dueSoon,
                           ),
                           _SummaryCard(
+                            key: const Key('stat_completed'),
                             title: 'Completed',
                             value: '$completed',
+                            subtitle:
+                                '${(stats.completionRate * 100).round()}% of total',
                             icon: Icons.check_circle_rounded,
-                            color: const Color(0xFFE3F5ED),
-                            iconColor: const Color(0xFF177B56),
+                            color: isDark
+                                ? DueviaStatusColors.completedDarkBg
+                                : DueviaStatusColors.completedLightBg,
+                            iconColor: DueviaStatusColors.completed,
                           ),
                           _SummaryCard(
+                            key: const Key('stat_overdue'),
                             title: 'Overdue',
                             value: '$overdue',
+                            subtitle:
+                                '${(stats.overdueRate * 100).round()}% of total',
                             icon: Icons.warning_rounded,
-                            color: const Color(0xFFFFECE8),
-                            iconColor: const Color(0xFFB54737),
+                            color: isDark
+                                ? DueviaStatusColors.overdueDarkBg
+                                : DueviaStatusColors.overdueLightBg,
+                            iconColor: DueviaStatusColors.overdue,
                           ),
                         ],
                       ),
+                      const SizedBox(height: 16),
+                      DeadlineProgressCard(stats: stats),
+                      const SizedBox(height: 14),
+                      StatusDonutChartCard(stats: stats),
+                      const SizedBox(height: 14),
+                      CategoryBarChartCard(stats: stats),
                       const SizedBox(height: 24),
                       Text(
                         'Upcoming deadlines',

@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:duevia/models/deadline.dart';
 import 'package:duevia/models/deadline_document.dart';
+import 'package:duevia/models/deadline_stats.dart';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
@@ -16,6 +19,16 @@ class DeadlineRepository {
   final String? databasePath;
   final DatabaseFactory? databaseFactoryOverride;
   Database? _database;
+  final StreamController<void> _changesController =
+      StreamController<void>.broadcast();
+
+  Stream<void> get onChanges => _changesController.stream;
+
+  void _notifyChanged() {
+    if (!_changesController.isClosed) {
+      _changesController.add(null);
+    }
+  }
 
   Future<Database> get database async {
     if (_database != null) return _database!;
@@ -58,11 +71,13 @@ class DeadlineRepository {
 
   Future<int> create(Deadline deadline) async {
     final db = await database;
-    return db.insert(
+    final id = await db.insert(
       'deadlines',
       _toMap(deadline),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    _notifyChanged();
+    return id;
   }
 
   Future<List<Deadline>> getAll() async {
@@ -82,17 +97,27 @@ class DeadlineRepository {
     return rows.isEmpty ? null : _fromMap(rows.first);
   }
 
+  Future<DeadlineDashboardStats> getDashboardStats({DateTime? now}) async {
+    final deadlines = await getAll();
+    return DeadlineDashboardStats.fromDeadlines(
+      deadlines,
+      now: now ?? DateTime.now(),
+    );
+  }
+
   Future<int> update(Deadline deadline) async {
     if (deadline.id == null) {
       return create(deadline);
     }
     final db = await database;
-    return db.update(
+    final count = await db.update(
       'deadlines',
       _toMap(deadline),
       where: 'id = ?',
       whereArgs: [deadline.id],
     );
+    _notifyChanged();
+    return count;
   }
 
   Future<int> delete(int id) async {
@@ -102,13 +127,20 @@ class DeadlineRepository {
       where: 'deadline_id = ?',
       whereArgs: [id],
     );
-    return db.delete('deadlines', where: 'id = ?', whereArgs: [id]);
+    final count = await db.delete(
+      'deadlines',
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    _notifyChanged();
+    return count;
   }
 
   Future<void> deleteAll() async {
     final db = await database;
     await db.delete('deadline_documents');
     await db.delete('deadlines');
+    _notifyChanged();
   }
 
   static Future<void> _createDocumentTable(Database db) async {
@@ -170,6 +202,7 @@ class DeadlineRepository {
   Future<void> close() async {
     await _database?.close();
     _database = null;
+    await _changesController.close();
   }
 
   Map<String, dynamic> _toMap(Deadline deadline) => {
