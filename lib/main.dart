@@ -5,6 +5,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:duevia/models/deadline.dart';
 import 'package:duevia/repositories/deadline_repository.dart';
 import 'package:duevia/services/deadline_notification_service.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:duevia/data/government_services.dart';
+import 'package:duevia/models/government_service.dart';
 
 const governmentServiceCategories = <(String, IconData)>[
   ('Education', Icons.school_rounded),
@@ -1717,6 +1720,31 @@ class _CalendarViewState extends State<CalendarView> {
   }
 }
 
+class _GovernmentServiceSection extends StatelessWidget {
+  const _GovernmentServiceSection({required this.title, required this.child});
+
+  final String title;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 10),
+            child,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class MyHomePage extends StatefulWidget {
   const MyHomePage({
     super.key,
@@ -1843,6 +1871,120 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
     setState(() {
       _deadlines = deadlines;
     });
+  }
+
+  Future<void> _showGovernmentService(
+    BuildContext context,
+    GovernmentService service,
+    ColorScheme colorScheme,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetContext) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.82,
+        minChildSize: 0.55,
+        maxChildSize: 0.94,
+        builder: (_, scrollController) => ListView(
+          controller: scrollController,
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+          children: [
+            Center(
+              child: Container(
+                width: 44,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: colorScheme.outlineVariant,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            Text(
+              service.name,
+              style: Theme.of(context).textTheme.headlineSmall,
+            ),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: colorScheme.tertiaryContainer,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                'Sample information',
+                style: Theme.of(context).textTheme.labelMedium,
+              ),
+            ),
+            const SizedBox(height: 18),
+            _GovernmentServiceSection(
+              title: 'Eligibility',
+              child: Text(service.eligibility),
+            ),
+            _GovernmentServiceSection(
+              title: 'Required documents',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: service.documents
+                    .map(
+                      (document) => Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('• '),
+                            Expanded(child: Text(document)),
+                          ],
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
+            ),
+            _GovernmentServiceSection(
+              title: 'Application steps',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: service.steps.asMap().entries.map((entry) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        CircleAvatar(
+                          radius: 12,
+                          backgroundColor: colorScheme.primaryContainer,
+                          child: Text(
+                            '${entry.key + 1}',
+                            style: Theme.of(context).textTheme.labelSmall,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text(entry.value)),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+            const SizedBox(height: 8),
+            FilledButton.icon(
+              key: const Key('official_service_link'),
+              onPressed: () async {
+                await launchUrl(
+                  service.website,
+                  mode: LaunchMode.externalApplication,
+                );
+              },
+              icon: const Icon(Icons.open_in_new_rounded),
+              label: const Text('Visit official website'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _openDeadlineDetails(
@@ -2346,6 +2488,16 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   }
 
   Widget _buildExploreTab(BuildContext context, ColorScheme colorScheme) {
+    final grouped = governmentServiceCategories
+        .map((category) {
+          final services = governmentServices
+              .where((service) => service.category == category.$1)
+              .toList();
+          return (category: category.$1, icon: category.$2, services: services);
+        })
+        .where((group) => group.services.isNotEmpty)
+        .toList();
+
     return SafeArea(
       top: false,
       child: ListView(
@@ -2357,39 +2509,61 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
           ),
           const SizedBox(height: 8),
           Text(
-            'Find government services and upcoming requirements.',
+            'Sample guidance from official Indian government portals. Information and procedures may change.',
             style: Theme.of(context).textTheme.bodyLarge
                 ?.copyWith(color: colorScheme.onSurfaceVariant),
           ),
-          const SizedBox(height: 18),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: governmentServiceCategories.length,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-              childAspectRatio: 1.25,
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: colorScheme.tertiaryContainer,
+              borderRadius: BorderRadius.circular(14),
             ),
-            itemBuilder: (context, index) => Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            child: Text(
+              'Sample information only: not legal advice and no official deadline or procedure is guaranteed.',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: colorScheme.onTertiaryContainer),
+            ),
+          ),
+          const SizedBox(height: 18),
+          ...grouped.map(
+            (group) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Icon(
-                      governmentServiceCategories[index].$2,
-                      color: colorScheme.primary,
-                    ),
+                    Icon(group.icon, color: colorScheme.primary),
+                    const SizedBox(width: 8),
                     Text(
-                      governmentServiceCategories[index].$1,
-                      style: Theme.of(context).textTheme.titleMedium,
+                      group.category,
+                      style: Theme.of(context).textTheme.titleLarge,
                     ),
                   ],
                 ),
-              ),
+                const SizedBox(height: 10),
+                ...group.services.map(
+                  (service) => Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Card(
+                      child: ListTile(
+                        key: Key('service_${service.name}'),
+                        onTap: () => _showGovernmentService(
+                          context,
+                          service,
+                          colorScheme,
+                        ),
+                        title: Text(service.name),
+                        subtitle: Text(
+                          'Official portal: ${service.website.host}',
+                        ),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
             ),
           ),
         ],

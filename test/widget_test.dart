@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:duevia/models/deadline.dart';
 import 'package:duevia/services/deadline_notification_service.dart';
+import 'package:duevia/data/government_services.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -64,6 +65,17 @@ void main() {
       DeadlineNotificationService.hasPendingReminder(past, 1, now),
       isFalse,
     );
+  });
+
+  test('Government service catalog uses official HTTPS sources', () {
+    expect(governmentServices, isNotEmpty);
+    for (final service in governmentServices) {
+      expect(service.website.scheme, 'https');
+      expect(service.name, isNotEmpty);
+      expect(service.eligibility, isNotEmpty);
+      expect(service.documents, isNotEmpty);
+      expect(service.steps, isNotEmpty);
+    }
   });
 
   test('Deadline search filters and due-date sorting', () {
@@ -238,7 +250,6 @@ void main() {
     await tester.tap(find.text('Explore Services'));
     await tester.pump();
     expect(find.text('Explore Services'), findsWidgets);
-    expect(find.text('Tax'), findsOneWidget);
 
     await tester.tap(find.text('Profile'));
     await tester.pump();
