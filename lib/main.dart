@@ -12,6 +12,24 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:duevia/data/government_services.dart';
 import 'package:duevia/models/government_service.dart';
 
+void showDueviaError(BuildContext context, String message) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        showCloseIcon: true,
+        content: Row(
+          children: [
+            const Icon(Icons.error_outline_rounded),
+            const SizedBox(width: 10),
+            Expanded(child: Text(message)),
+          ],
+        ),
+      ),
+    );
+}
+
 const governmentServiceCategories = <(String, IconData)>[
   ('Education', Icons.school_rounded),
   ('Identity Documents', Icons.badge_rounded),
@@ -47,7 +65,11 @@ final deadlineNotificationService = DeadlineNotificationService();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await deadlineNotificationService.requestPermission();
+  try {
+    await deadlineNotificationService.requestPermission();
+  } catch (_) {
+    // The app remains usable when Android notification services are unavailable.
+  }
   runApp(const MyApp());
 }
 
@@ -1061,8 +1083,15 @@ class _DeadlineDetailScreenState extends State<DeadlineDetailScreen> {
     final deadlineId = widget.deadline.id ?? 0;
     var document = DeadlineDocument(deadlineId: deadlineId, name: name);
     if (widget.repository != null && widget.deadline.id != null) {
-      final id = await widget.repository!.createDocument(document);
-      document = document.copyWith(id: id);
+      try {
+        final id = await widget.repository!.createDocument(document);
+        document = document.copyWith(id: id);
+      } catch (_) {
+        if (mounted) {
+          showDueviaError(context, 'Could not save this document.');
+        }
+        return;
+      }
     } else {
       final id = _documents.isEmpty ? 1 : (_documents.last.id ?? 0) + 1;
       document = document.copyWith(id: id);
@@ -1077,7 +1106,14 @@ class _DeadlineDetailScreenState extends State<DeadlineDetailScreen> {
   Future<void> _toggleDocument(DeadlineDocument document) async {
     final updated = document.copyWith(submitted: !document.submitted);
     if (widget.repository != null) {
-      await widget.repository!.updateDocument(updated);
+      try {
+        await widget.repository!.updateDocument(updated);
+      } catch (_) {
+        if (mounted) {
+          showDueviaError(context, 'Could not update this document.');
+        }
+        return;
+      }
     }
     if (!mounted) return;
     setState(() {
@@ -1087,8 +1123,33 @@ class _DeadlineDetailScreenState extends State<DeadlineDetailScreen> {
   }
 
   Future<void> _deleteDocument(DeadlineDocument document) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete document?'),
+        content: Text('Remove "${document.name}" from this checklist?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
     if (document.id != null && widget.repository != null) {
-      await widget.repository!.deleteDocument(document.id!);
+      try {
+        await widget.repository!.deleteDocument(document.id!);
+      } catch (_) {
+        if (mounted) {
+          showDueviaError(context, 'Could not delete this document.');
+        }
+        return;
+      }
     }
     if (!mounted) return;
     setState(() {
@@ -2063,6 +2124,8 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   final _searchController = TextEditingController();
   bool _deadlineNotifications = true;
   String _themeName = 'Light';
+  bool _isLoadingDashboard = true;
+  String? _dashboardError;
   late final DeadlineRepository _repository;
   StreamSubscription<void>? _repositorySubscription;
   bool _isRefreshingFromRepo = false;
@@ -2153,23 +2216,38 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _loadDashboardData() async {
-    final prefs = await SharedPreferences.getInstance();
-    final storedName = prefs.getString('duevia_name');
-    var deadlines = await _repository.getAll();
-    if (deadlines.isEmpty) {
-      for (final deadline in _deadlines) {
-        await _repository.create(deadline);
-      }
-      deadlines = await _repository.getAll();
-    }
     if (!mounted) return;
-    await deadlineNotificationService.reconcile(deadlines);
     setState(() {
-      _deadlines = deadlines;
-      _name = storedName?.trim().isNotEmpty == true
-          ? storedName!.trim().split(' ').first
-          : 'there';
+      _isLoadingDashboard = true;
+      _dashboardError = null;
     });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final storedName = prefs.getString('duevia_name');
+      var deadlines = await _repository.getAll();
+      if (deadlines.isEmpty) {
+        for (final deadline in _deadlines) {
+          await _repository.create(deadline);
+        }
+        deadlines = await _repository.getAll();
+      }
+      if (!mounted) return;
+      setState(() {
+        _deadlines = deadlines;
+        _name = storedName?.trim().isNotEmpty == true
+            ? storedName!.trim().split(' ').first
+            : 'there';
+        _isLoadingDashboard = false;
+        _dashboardError = null;
+      });
+      await deadlineNotificationService.reconcile(deadlines);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isLoadingDashboard = false;
+        _dashboardError = 'We could not load your deadlines. Please try again.';
+      });
+    }
   }
 
   Future<void> _toggleDeadline(Deadline deadline) async {
@@ -2629,127 +2707,162 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(
-                        '$_greeting, $_name',
-                        style: Theme.of(context).textTheme.headlineMedium,
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Here is your deadline overview',
-                        style: Theme.of(context).textTheme.bodyLarge
-                            ?.copyWith(color: colorScheme.onSurfaceVariant),
-                      ),
-                      const SizedBox(height: 20),
-                      GridView.count(
-                        crossAxisCount: 2,
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        mainAxisSpacing: 12,
-                        crossAxisSpacing: 12,
-                        childAspectRatio: 1.2,
-                        children: [
-                          _SummaryCard(
-                            key: const Key('stat_total'),
-                            title: 'Total deadlines',
-                            value: '${stats.total}',
-                            subtitle: '${stats.completionPercent}% completed',
-                            icon: Icons.calendar_month_rounded,
-                            color: colorScheme.primaryContainer,
-                            iconColor: colorScheme.primary,
-                          ),
-                          _SummaryCard(
-                            key: const Key('stat_upcoming'),
-                            title: 'Upcoming',
-                            value: '$upcoming',
-                            subtitle:
-                                '${(stats.upcomingRate * 100).round()}% of total',
-                            icon: Icons.schedule_rounded,
-                            color: colorScheme.secondaryContainer,
-                            iconColor: colorScheme.onSecondaryContainer,
-                          ),
-                          _SummaryCard(
-                            key: const Key('stat_due_soon'),
-                            title: 'Due Soon',
-                            value: '$dueSoon',
-                            subtitle:
-                                '${(stats.dueSoonRate * 100).round()}% of total',
-                            icon: Icons.notification_important_rounded,
-                            color: isDark
-                                ? DueviaStatusColors.dueSoonDarkBg
-                                : DueviaStatusColors.dueSoonLightBg,
-                            iconColor: DueviaStatusColors.dueSoon,
-                          ),
-                          _SummaryCard(
-                            key: const Key('stat_completed'),
-                            title: 'Completed',
-                            value: '$completed',
-                            subtitle:
-                                '${(stats.completionRate * 100).round()}% of total',
-                            icon: Icons.check_circle_rounded,
-                            color: isDark
-                                ? DueviaStatusColors.completedDarkBg
-                                : DueviaStatusColors.completedLightBg,
-                            iconColor: DueviaStatusColors.completed,
-                          ),
-                          _SummaryCard(
-                            key: const Key('stat_overdue'),
-                            title: 'Overdue',
-                            value: '$overdue',
-                            subtitle:
-                                '${(stats.overdueRate * 100).round()}% of total',
-                            icon: Icons.warning_rounded,
-                            color: isDark
-                                ? DueviaStatusColors.overdueDarkBg
-                                : DueviaStatusColors.overdueLightBg,
-                            iconColor: DueviaStatusColors.overdue,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      DeadlineProgressCard(stats: stats),
-                      const SizedBox(height: 14),
-                      StatusDonutChartCard(stats: stats),
-                      const SizedBox(height: 14),
-                      CategoryBarChartCard(stats: stats),
-                      const SizedBox(height: 24),
-                      Text(
-                        'Upcoming deadlines',
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      const SizedBox(height: 12),
-                      ...recent
-                          .take(5)
-                          .map(
-                            (deadline) => Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: Card(
-                                child: ListTile(
-                                  onTap: () =>
-                                      _openDeadlineDetails(context, deadline),
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 8,
+                      if (_isLoadingDashboard)
+                        const Padding(
+                          key: Key('dashboard_loading'),
+                          padding: EdgeInsets.symmetric(vertical: 80),
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      else if (_dashboardError != null)
+                        Padding(
+                          key: const Key('dashboard_error'),
+                          padding: const EdgeInsets.symmetric(vertical: 48),
+                          child: Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(20),
+                              child: Column(
+                                children: [
+                                  const Icon(Icons.cloud_off_rounded, size: 40),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    _dashboardError!,
+                                    textAlign: TextAlign.center,
                                   ),
-                                  leading: Icon(
-                                    deadline.completed
-                                        ? Icons.check_circle_rounded
-                                        : Icons.event_rounded,
-                                    color: deadline.completed
-                                        ? const Color(0xFF177B56)
-                                        : colorScheme.primary,
+                                  const SizedBox(height: 16),
+                                  FilledButton.icon(
+                                    onPressed: _loadDashboardData,
+                                    icon: const Icon(Icons.refresh_rounded),
+                                    label: const Text('Try again'),
                                   ),
-                                  title: Text(deadline.title),
-                                  subtitle: Text(
-                                    '${deadline.category}  ·  ${_formatDate(deadline.dueDate)}  ·  ${deadline.statusAt(DateTime.now()).label}',
-                                  ),
-                                  trailing: Checkbox(
-                                    value: deadline.completed,
-                                    onChanged: (_) => _toggleDeadline(deadline),
+                                ],
+                              ),
+                            ),
+                          ),
+                        )
+                      else ...[
+                        Text(
+                          '$_greeting, $_name',
+                          style: Theme.of(context).textTheme.headlineMedium,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Here is your deadline overview',
+                          style: Theme.of(context).textTheme.bodyLarge
+                              ?.copyWith(color: colorScheme.onSurfaceVariant),
+                        ),
+                        const SizedBox(height: 20),
+                        GridView.count(
+                          crossAxisCount: 2,
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          mainAxisSpacing: 12,
+                          crossAxisSpacing: 12,
+                          childAspectRatio: 1.2,
+                          children: [
+                            _SummaryCard(
+                              key: const Key('stat_total'),
+                              title: 'Total deadlines',
+                              value: '${stats.total}',
+                              subtitle: '${stats.completionPercent}% completed',
+                              icon: Icons.calendar_month_rounded,
+                              color: colorScheme.primaryContainer,
+                              iconColor: colorScheme.primary,
+                            ),
+                            _SummaryCard(
+                              key: const Key('stat_upcoming'),
+                              title: 'Upcoming',
+                              value: '$upcoming',
+                              subtitle:
+                                  '${(stats.upcomingRate * 100).round()}% of total',
+                              icon: Icons.schedule_rounded,
+                              color: colorScheme.secondaryContainer,
+                              iconColor: colorScheme.onSecondaryContainer,
+                            ),
+                            _SummaryCard(
+                              key: const Key('stat_due_soon'),
+                              title: 'Due Soon',
+                              value: '$dueSoon',
+                              subtitle:
+                                  '${(stats.dueSoonRate * 100).round()}% of total',
+                              icon: Icons.notification_important_rounded,
+                              color: isDark
+                                  ? DueviaStatusColors.dueSoonDarkBg
+                                  : DueviaStatusColors.dueSoonLightBg,
+                              iconColor: DueviaStatusColors.dueSoon,
+                            ),
+                            _SummaryCard(
+                              key: const Key('stat_completed'),
+                              title: 'Completed',
+                              value: '$completed',
+                              subtitle:
+                                  '${(stats.completionRate * 100).round()}% of total',
+                              icon: Icons.check_circle_rounded,
+                              color: isDark
+                                  ? DueviaStatusColors.completedDarkBg
+                                  : DueviaStatusColors.completedLightBg,
+                              iconColor: DueviaStatusColors.completed,
+                            ),
+                            _SummaryCard(
+                              key: const Key('stat_overdue'),
+                              title: 'Overdue',
+                              value: '$overdue',
+                              subtitle:
+                                  '${(stats.overdueRate * 100).round()}% of total',
+                              icon: Icons.warning_rounded,
+                              color: isDark
+                                  ? DueviaStatusColors.overdueDarkBg
+                                  : DueviaStatusColors.overdueLightBg,
+                              iconColor: DueviaStatusColors.overdue,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        DeadlineProgressCard(stats: stats),
+                        const SizedBox(height: 14),
+                        StatusDonutChartCard(stats: stats),
+                        const SizedBox(height: 14),
+                        CategoryBarChartCard(stats: stats),
+                        const SizedBox(height: 24),
+                        Text(
+                          'Upcoming deadlines',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 12),
+                        ...recent
+                            .take(5)
+                            .map(
+                              (deadline) => Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: Card(
+                                  child: ListTile(
+                                    onTap: () =>
+                                        _openDeadlineDetails(context, deadline),
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 8,
+                                    ),
+                                    leading: Icon(
+                                      deadline.completed
+                                          ? Icons.check_circle_rounded
+                                          : Icons.event_rounded,
+                                      color: deadline.completed
+                                          ? const Color(0xFF177B56)
+                                          : colorScheme.primary,
+                                    ),
+                                    title: Text(deadline.title),
+                                    subtitle: Text(
+                                      '${deadline.category}  ·  ${_formatDate(deadline.dueDate)}  ·  ${deadline.statusAt(DateTime.now()).label}',
+                                    ),
+                                    trailing: Checkbox(
+                                      value: deadline.completed,
+                                      onChanged: (_) =>
+                                          _toggleDeadline(deadline),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
+                      ],
                     ],
                   ),
                 ),
