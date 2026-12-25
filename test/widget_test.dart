@@ -16,6 +16,17 @@ void main() {
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
 
+  testWidgets('Duevia theme applies consistent Material 3 widgets', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const MyApp());
+    final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(app.theme?.useMaterial3, isTrue);
+    expect(app.theme?.cardTheme.shape, isA<RoundedRectangleBorder>());
+    expect(app.theme?.inputDecorationTheme.filled, isTrue);
+    expect(app.theme?.navigationBarTheme.height, 76);
+  });
+
   testWidgets('Profile settings persist locally', (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const MyApp());
