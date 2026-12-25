@@ -1,0 +1,4 @@
+-keep class com.dexterous.flutterlocalnotifications.** { *; }
+-keep class io.flutter.plugins.** { *; }
+-keep class com.tekartik.sqflite.** { *; }
+-dontwarn com.dexterous.flutterlocalnotifications.**
