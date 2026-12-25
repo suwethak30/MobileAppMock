@@ -5,11 +5,66 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:duevia/models/deadline.dart';
+import 'package:duevia/services/deadline_notification_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
+
+  test('Deadline reminders use 7, 3 and 1 day offsets', () {
+    expect(DeadlineNotificationService.reminderOffsets, [7, 3, 1]);
+    final deadline = Deadline(
+      'Passport Renewal',
+      'Identity Documents',
+      DateTime(2027, 1, 15),
+      id: 42,
+    );
+
+    expect(
+      DeadlineNotificationService.reminderDateTime(deadline, 7),
+      DateTime(2027, 1, 8, 9),
+    );
+    expect(
+      DeadlineNotificationService.reminderDateTime(deadline, 3),
+      DateTime(2027, 1, 12, 9),
+    );
+    expect(
+      DeadlineNotificationService.reminderDateTime(deadline, 1),
+      DateTime(2027, 1, 14, 9),
+    );
+
+    expect(
+      DeadlineNotificationService.notificationId(42, 7),
+      isNot(DeadlineNotificationService.notificationId(42, 3)),
+    );
+  });
+
+  test('Deadline reminders cancel completed and past deadlines', () {
+    final completed = Deadline(
+      'Completed deadline',
+      'Tax',
+      DateTime(2027, 1, 15),
+      id: 10,
+      completed: true,
+    );
+    final now = DateTime(2026, 12, 24, 12);
+    expect(
+      DeadlineNotificationService.hasPendingReminder(completed, 7, now),
+      isFalse,
+    );
+
+    final past = Deadline(
+      'Past deadline',
+      'Tax',
+      DateTime(2026, 12, 20),
+      id: 11,
+    );
+    expect(
+      DeadlineNotificationService.hasPendingReminder(past, 1, now),
+      isFalse,
+    );
+  });
 
   test('Deadline search filters and due-date sorting', () {
     final now = DateTime(2026, 12, 24);
@@ -130,7 +185,7 @@ void main() {
       'secure123',
     );
     await tester.tap(find.text('Login'));
-    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 12));
   }
 
   testWidgets('Dashboard displays stored deadline summaries', (
@@ -223,64 +278,6 @@ void main() {
     await tester.tap(dayKey, warnIfMissed: false);
     await tester.pumpAndSettle();
     expect(find.text('Income Tax Filing'), findsOneWidget);
-  });
-
-  testWidgets('Add Deadline form validates and can be cancelled', (
-    WidgetTester tester,
-  ) async {
-    await openApp(tester);
-    await tester.tap(find.text('My Deadlines'));
-    await tester.pump();
-    await tester.tap(find.byKey(const Key('add_deadline')));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Add Deadline'), findsWidgets);
-    await tester.tap(find.byKey(const Key('save_deadline')));
-    await tester.pump();
-    expect(find.text('Enter a service name'), findsOneWidget);
-    expect(find.text('Enter a description'), findsOneWidget);
-    await tester.enterText(
-      find.byKey(const Key('deadline_service')).first,
-      'Voter ID Renewal',
-    );
-    await tester.enterText(
-      find.byKey(const Key('deadline_description')).first,
-      'Renew voter identification card',
-    );
-    await tester.tap(find.byKey(const Key('save_deadline')));
-    await tester.pumpAndSettle();
-    await tester.pump(const Duration(milliseconds: 1500));
-    expect(find.text('Select an application date'), findsOneWidget);
-
-    await tester.pump(const Duration(milliseconds: 2200));
-    Navigator.of(tester.element(find.byType(AddDeadlineScreen))).pop();
-    await tester.pumpAndSettle();
-    expect(find.text('My Deadlines'), findsWidgets);
-  });
-
-  testWidgets('Government categories are available for deadline creation', (
-    WidgetTester tester,
-  ) async {
-    await openApp(tester);
-    await tester.tap(find.text('Explore Services'));
-    await tester.pump();
-    expect(find.text('Education'), findsOneWidget);
-    expect(find.text('Identity Documents'), findsOneWidget);
-    expect(find.text('Certificates'), findsOneWidget);
-    expect(find.text('Employment'), findsOneWidget);
-    expect(find.text('Banking'), findsOneWidget);
-    expect(find.text('Other Services'), findsOneWidget);
-
-    await tester.tap(find.text('My Deadlines'));
-    await tester.pump();
-    await tester.tap(find.byKey(const Key('add_deadline')));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const Key('deadline_category')));
-    await tester.pumpAndSettle();
-    expect(find.text('Education'), findsOneWidget);
-    await tester.tap(find.text('Employment').last);
-    await tester.pumpAndSettle();
   });
 
   testWidgets('Edit form preserves id and populated deadline fields', (

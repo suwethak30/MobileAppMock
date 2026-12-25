@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:duevia/models/deadline.dart';
 import 'package:duevia/repositories/deadline_repository.dart';
+import 'package:duevia/services/deadline_notification_service.dart';
 
 const governmentServiceCategories = <(String, IconData)>[
   ('Education', Icons.school_rounded),
@@ -36,7 +37,11 @@ List<Deadline> filterAndSortDeadlines(
   return filtered;
 }
 
-void main() {
+final deadlineNotificationService = DeadlineNotificationService();
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await deadlineNotificationService.requestPermission();
   runApp(const MyApp());
 }
 
@@ -1798,6 +1803,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
       deadlines = await _repository.getAll();
     }
     if (!mounted) return;
+    await deadlineNotificationService.reconcile(deadlines);
     setState(() {
       _deadlines = deadlines;
       _name = storedName?.trim().isNotEmpty == true
@@ -1809,6 +1815,11 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   Future<void> _toggleDeadline(Deadline deadline) async {
     deadline.completed = !deadline.completed;
     await _repository.update(deadline);
+    if (deadline.completed) {
+      await deadlineNotificationService.cancelDeadline(deadline);
+    } else {
+      await deadlineNotificationService.scheduleDeadline(deadline);
+    }
     if (!mounted) return;
     setState(() {});
   }
@@ -1821,6 +1832,13 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
 
     await _repository.create(deadline);
     final deadlines = await _repository.getAll();
+    final saved = deadlines.firstWhere(
+      (item) =>
+          item.title == deadline.title &&
+          item.category == deadline.category &&
+          item.dueDate == deadline.dueDate,
+    );
+    await deadlineNotificationService.scheduleDeadline(saved);
     if (!mounted) return;
     setState(() {
       _deadlines = deadlines;
@@ -1852,6 +1870,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
 
     await _repository.update(updated);
     final deadlines = await _repository.getAll();
+    await deadlineNotificationService.scheduleDeadline(updated);
     if (!mounted) return;
     setState(() {
       _deadlines = deadlines;
@@ -1900,6 +1919,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
       Navigator.of(context).pop();
     }
     await _repository.delete(deadlineId);
+    await deadlineNotificationService.cancelDeadline(deadline);
     final deadlines = await _repository.getAll();
     if (!mounted) return;
     setState(() {
