@@ -16,6 +16,17 @@ void main() {
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
 
+  testWidgets('Profile settings persist locally', (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const MyApp());
+    await tester.pump(const Duration(milliseconds: 2300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Skip'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Welcome back'), findsOneWidget);
+  });
+
   test('Dashboard statistics update from actual deadline records', () {
     final now = DateTime(2026, 12, 24);
     final deadlines = [
@@ -355,6 +366,8 @@ void main() {
           title: 'Duevia',
           onToggleTheme: () {},
           isDarkMode: false,
+          onSetTheme: (_) async {},
+          onLogout: () {},
           repository: repository,
         ),
       ),

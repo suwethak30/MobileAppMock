@@ -187,6 +187,38 @@ class _MyAppState extends State<MyApp> {
   ThemeMode _themeMode = ThemeMode.light;
   AppScreen _screen = AppScreen.splash;
 
+  @override
+  void initState() {
+    super.initState();
+    _loadThemePreference();
+  }
+
+  Future<void> _loadThemePreference() async {
+    final prefs = await SharedPreferences.getInstance();
+    final theme = prefs.getString('duevia_theme') ?? 'light';
+    if (!mounted) return;
+    setState(() {
+      _themeMode = switch (theme) {
+        'dark' => ThemeMode.dark,
+        'system' => ThemeMode.system,
+        _ => ThemeMode.light,
+      };
+    });
+  }
+
+  Future<void> _setTheme(ThemeMode mode) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('duevia_theme', switch (mode) {
+      ThemeMode.light => 'light',
+      ThemeMode.dark => 'dark',
+      ThemeMode.system => 'system',
+    });
+    if (!mounted) return;
+    setState(() {
+      _themeMode = mode;
+    });
+  }
+
   void _toggleTheme() {
     setState(() {
       _themeMode = _themeMode == ThemeMode.light
@@ -242,6 +274,8 @@ class _MyAppState extends State<MyApp> {
           title: 'Duevia',
           onToggleTheme: _toggleTheme,
           isDarkMode: _themeMode == ThemeMode.dark,
+          onSetTheme: _setTheme,
+          onLogout: _openLogin,
         ),
       },
     );
@@ -1931,11 +1965,15 @@ class MyHomePage extends StatefulWidget {
     required this.title,
     required this.onToggleTheme,
     required this.isDarkMode,
+    required this.onSetTheme,
+    required this.onLogout,
     this.repository,
   });
   final String title;
   final VoidCallback onToggleTheme;
   final bool isDarkMode;
+  final Future<void> Function(ThemeMode mode) onSetTheme;
+  final VoidCallback onLogout;
   final DeadlineRepository? repository;
   @override
   State<MyHomePage> createState() => _MyHomePageState();
@@ -1950,6 +1988,8 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   String _priorityFilter = 'All';
   DeadlineStatus? _statusFilter;
   final _searchController = TextEditingController();
+  bool _deadlineNotifications = true;
+  String _themeName = 'Light';
   late final DeadlineRepository _repository;
   StreamSubscription<void>? _repositorySubscription;
   bool _isRefreshingFromRepo = false;
@@ -1962,6 +2002,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
     _repositorySubscription = _repository.onChanges.listen((_) {
       _refreshDeadlinesFromDatabase();
     });
+    _loadProfileSettings();
     final now = DateTime.now();
     _deadlines = [
       Deadline(
@@ -2023,6 +2064,21 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _loadProfileSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _deadlineNotifications =
+          prefs.getBool('duevia_deadline_notifications') ?? true;
+      final theme = prefs.getString('duevia_theme') ?? 'light';
+      _themeName = switch (theme) {
+        'dark' => 'Dark',
+        'system' => 'System',
+        _ => 'Light',
+      };
+    });
+  }
+
   Future<void> _loadDashboardData() async {
     final prefs = await SharedPreferences.getInstance();
     final storedName = prefs.getString('duevia_name');
@@ -2053,6 +2109,161 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
     }
     if (!mounted) return;
     setState(() {});
+  }
+
+  Future<void> _setDeadlineNotifications(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('duevia_deadline_notifications', value);
+    if (!mounted) return;
+    setState(() {
+      _deadlineNotifications = value;
+    });
+    if (value) {
+      await deadlineNotificationService.reconcile(_deadlines);
+    } else {
+      for (final deadline in _deadlines) {
+        await deadlineNotificationService.cancelDeadline(deadline);
+      }
+    }
+  }
+
+  Future<void> _editProfile(BuildContext context) async {
+    final nameController = TextEditingController(text: _name);
+    final formKey = GlobalKey<FormState>();
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Edit profile'),
+        content: Form(
+          key: formKey,
+          child: TextFormField(
+            key: const Key('profile_name'),
+            controller: nameController,
+            decoration: const InputDecoration(
+              labelText: 'Name',
+              prefixIcon: Icon(Icons.person_outline_rounded),
+            ),
+            validator: (value) => value == null || value.trim().isEmpty
+                ? 'Enter your name'
+                : null,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (formKey.currentState?.validate() ?? false) {
+                Navigator.of(dialogContext).pop(true);
+              }
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (saved != true) return;
+    final name = nameController.text.trim();
+    nameController.dispose();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('duevia_name', name);
+    if (!mounted) return;
+    setState(() {
+      _name = name.split(' ').first;
+    });
+  }
+
+  Future<void> _showThemePicker(BuildContext context) async {
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: const Text('Choose theme'),
+        children: [
+          for (final theme in const [
+            ('Light', 'light'),
+            ('Dark', 'dark'),
+            ('System', 'system'),
+          ])
+            SimpleDialogOption(
+              key: Key('theme_${theme.$2}'),
+              onPressed: () => Navigator.of(dialogContext).pop(theme.$2),
+              child: Row(
+                children: [
+                  Icon(
+                    theme.$2 == 'dark'
+                        ? Icons.dark_mode_rounded
+                        : theme.$2 == 'system'
+                        ? Icons.settings_brightness_rounded
+                        : Icons.light_mode_rounded,
+                  ),
+                  const SizedBox(width: 12),
+                  Text(theme.$1),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    if (selected == null) return;
+    await widget.onSetTheme(switch (selected) {
+      'dark' => ThemeMode.dark,
+      'system' => ThemeMode.system,
+      _ => ThemeMode.light,
+    });
+    if (!mounted) return;
+    setState(() {
+      _themeName = switch (selected) {
+        'dark' => 'Dark',
+        'system' => 'System',
+        _ => 'Light',
+      };
+    });
+  }
+
+  Future<void> _showAppInformation(BuildContext context) async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('About Duevia'),
+        content: const Text(
+          'Duevia 1.0.0\n'
+          'A local government deadline and document organizer.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmLogout(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Logout'),
+        content: const Text('Do you want to sign out of Duevia?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Logout'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('duevia_logged_in');
+    if (!mounted) return;
+    widget.onLogout();
   }
 
   Future<void> _openAddDeadline(BuildContext context) async {
@@ -2828,9 +3039,57 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                       ],
                     ),
                   ),
+                  IconButton(
+                    key: const Key('edit_profile'),
+                    tooltip: 'Edit profile',
+                    onPressed: () => _editProfile(context),
+                    icon: const Icon(Icons.edit_outlined),
+                  ),
                 ],
               ),
             ),
+          ),
+          const SizedBox(height: 16),
+          Text('Settings', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 10),
+          Card(
+            child: Column(
+              children: [
+                SwitchListTile(
+                  key: const Key('deadline_notifications'),
+                  secondary: const Icon(Icons.notifications_outlined),
+                  title: const Text('Deadline notifications'),
+                  subtitle: const Text('7, 3 and 1 day reminders'),
+                  value: _deadlineNotifications,
+                  onChanged: (value) => _setDeadlineNotifications(value),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  key: const Key('theme_settings'),
+                  leading: const Icon(Icons.palette_outlined),
+                  title: const Text('Theme'),
+                  subtitle: Text(_themeName),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => _showThemePicker(context),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.info_outline_rounded),
+                  title: const Text('App information'),
+                  subtitle: const Text('Duevia 1.0.0'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => _showAppInformation(context),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          OutlinedButton.icon(
+            key: const Key('logout_button'),
+            onPressed: () => _confirmLogout(context),
+            style: OutlinedButton.styleFrom(foregroundColor: colorScheme.error),
+            icon: const Icon(Icons.logout_rounded),
+            label: const Text('Logout'),
           ),
         ],
       ),
