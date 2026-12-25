@@ -16,6 +16,46 @@ void main() {
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
 
+  test(
+    'SQLite deadline repository supports create, update and delete',
+    () async {
+      final repository = DeadlineRepository(
+        databaseFactory: databaseFactoryFfi,
+        inMemory: true,
+      );
+
+      final id = await repository.create(
+        Deadline(
+          'Passport Renewal',
+          'Identity Documents',
+          DateTime(2027, 1, 15),
+          applicationDate: DateTime(2026, 12, 1),
+          description: 'Renew travel document',
+          priority: 'High',
+          notes: 'Bring proof',
+        ),
+      );
+
+      var record = await repository.getById(id);
+      expect(record, isNotNull);
+      expect(record!.title, 'Passport Renewal');
+
+      final updated = record.copyWith(
+        title: 'Passport Renewal Updated',
+        completed: true,
+      );
+      await repository.update(updated);
+
+      record = await repository.getById(id);
+      expect(record!.title, 'Passport Renewal Updated');
+      expect(record.completed, isTrue);
+
+      await repository.delete(id);
+      expect(await repository.getById(id), isNull);
+      await repository.close();
+    },
+  );
+
   testWidgets('Deadline detail shows document empty state', (
     WidgetTester tester,
   ) async {
@@ -46,6 +86,34 @@ void main() {
     expect(app.theme?.cardTheme.shape, isA<RoundedRectangleBorder>());
     expect(app.theme?.inputDecorationTheme.filled, isTrue);
     expect(app.theme?.navigationBarTheme.height, 76);
+  });
+
+  testWidgets('Login success reaches the dashboard navigation shell', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const MyApp());
+    await tester.pump(const Duration(milliseconds: 2300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Skip'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('login_email')),
+      'user@example.com',
+    );
+    await tester.enterText(
+      find.byKey(const Key('login_password')),
+      'secure123',
+    );
+    await tester.tap(find.text('Login'));
+    await tester.pump(const Duration(seconds: 12));
+
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('My Deadlines'), findsOneWidget);
+    expect(find.text('Calendar'), findsOneWidget);
+    expect(find.text('Explore Services'), findsOneWidget);
+    expect(find.text('Profile'), findsOneWidget);
   });
 
   testWidgets('Profile settings persist locally', (WidgetTester tester) async {
