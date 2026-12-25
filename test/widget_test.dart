@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:duevia/models/deadline.dart';
+import 'package:duevia/models/deadline_document.dart';
 import 'package:duevia/services/deadline_notification_service.dart';
 import 'package:duevia/data/government_services.dart';
 
@@ -12,6 +13,20 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
+
+  test('Document checklist progress tracks submitted documents', () {
+    final documents = [
+      DeadlineDocument(deadlineId: 1, name: 'PAN card'),
+      DeadlineDocument(deadlineId: 1, name: 'Address proof', submitted: true),
+      DeadlineDocument(deadlineId: 1, name: 'Photo', submitted: true),
+    ];
+
+    expect(deadlineDocumentProgress(documents), closeTo(2 / 3, 0.001));
+    expect(deadlineDocumentProgress([]), 0);
+
+    documents[0] = documents[0].copyWith(submitted: true);
+    expect(deadlineDocumentProgress(documents), 1);
+  });
 
   test('Deadline reminders use 7, 3 and 1 day offsets', () {
     expect(DeadlineNotificationService.reminderOffsets, [7, 3, 1]);
@@ -164,6 +179,46 @@ void main() {
     );
 
     expect(find.text('Due Soon'), findsOneWidget);
+  });
+
+  testWidgets('Deadline checklist can add and submit documents', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DeadlineDetailScreen(
+          deadline: Deadline(
+            'Passport Renewal',
+            'Identity Documents',
+            DateTime.now().add(const Duration(days: 7)),
+            id: 42,
+          ),
+          onEdit: (_) async {},
+          onDelete: (_) async {},
+        ),
+      ),
+    );
+
+    await tester.scrollUntilVisible(find.text('Document checklist'), 300);
+    expect(find.text('Document checklist'), findsOneWidget);
+    expect(find.text('No required documents added.'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('document_name')),
+      'Passport photo',
+    );
+    await tester.tap(find.byKey(const Key('add_document')));
+    await tester.pump();
+
+    expect(find.text('Passport photo'), findsOneWidget);
+    expect(find.text('Pending'), findsOneWidget);
+    expect(find.text('0/1'), findsOneWidget);
+
+    await tester.tap(find.byType(CheckboxListTile));
+    await tester.pump();
+
+    expect(find.text('Submitted'), findsOneWidget);
+    expect(find.text('1/1'), findsOneWidget);
   });
 
   Future<void> openApp(WidgetTester tester) async {

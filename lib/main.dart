@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:duevia/models/deadline.dart';
 import 'package:duevia/repositories/deadline_repository.dart';
+import 'package:duevia/models/deadline_document.dart';
 import 'package:duevia/services/deadline_notification_service.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:duevia/data/government_services.dart';
@@ -895,17 +896,96 @@ String? _emailValidator(String? value) {
   return null;
 }
 
-class DeadlineDetailScreen extends StatelessWidget {
+class DeadlineDetailScreen extends StatefulWidget {
   const DeadlineDetailScreen({
     super.key,
     required this.deadline,
     required this.onEdit,
     required this.onDelete,
+    this.repository,
   });
 
   final Deadline deadline;
   final Future<void> Function(Deadline deadline) onEdit;
   final Future<void> Function(Deadline deadline) onDelete;
+  final DeadlineRepository? repository;
+
+  @override
+  State<DeadlineDetailScreen> createState() => _DeadlineDetailScreenState();
+}
+
+class _DeadlineDetailScreenState extends State<DeadlineDetailScreen> {
+  List<DeadlineDocument> _documents = [];
+  final _documentController = TextEditingController();
+  bool _loadingDocuments = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDocuments();
+  }
+
+  @override
+  void dispose() {
+    _documentController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadDocuments() async {
+    if (widget.deadline.id == null || widget.repository == null) {
+      if (mounted) setState(() => _loadingDocuments = false);
+      return;
+    }
+    final documents = await widget.repository!.getDocuments(
+      widget.deadline.id!,
+    );
+    if (!mounted) return;
+    setState(() {
+      _documents = documents;
+      _loadingDocuments = false;
+    });
+  }
+
+  Future<void> _addDocument() async {
+    final name = _documentController.text.trim();
+    if (name.isEmpty) return;
+    final deadlineId = widget.deadline.id ?? 0;
+    var document = DeadlineDocument(deadlineId: deadlineId, name: name);
+    if (widget.repository != null && widget.deadline.id != null) {
+      final id = await widget.repository!.createDocument(document);
+      document = document.copyWith(id: id);
+    } else {
+      final id = _documents.isEmpty ? 1 : (_documents.last.id ?? 0) + 1;
+      document = document.copyWith(id: id);
+    }
+    if (!mounted) return;
+    setState(() {
+      _documents = [..._documents, document];
+      _documentController.clear();
+    });
+  }
+
+  Future<void> _toggleDocument(DeadlineDocument document) async {
+    final updated = document.copyWith(submitted: !document.submitted);
+    if (widget.repository != null) {
+      await widget.repository!.updateDocument(updated);
+    }
+    if (!mounted) return;
+    setState(() {
+      final index = _documents.indexWhere((item) => item.id == document.id);
+      if (index >= 0) _documents[index] = updated;
+    });
+  }
+
+  Future<void> _deleteDocument(DeadlineDocument document) async {
+    if (document.id != null && widget.repository != null) {
+      await widget.repository!.deleteDocument(document.id!);
+    }
+    if (!mounted) return;
+    setState(() {
+      _documents.removeWhere((item) => item.id == document.id);
+    });
+  }
 
   String _formatDate(DateTime? date) {
     if (date == null) return 'Not set';
@@ -930,6 +1010,7 @@ class DeadlineDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final now = DateTime.now();
+    final deadline = widget.deadline;
     final status = deadline.statusAt(now);
     final statusColor = status == DeadlineStatus.completed
         ? const Color(0xFF177B56)
@@ -947,12 +1028,12 @@ class DeadlineDetailScreen extends StatelessWidget {
           IconButton(
             key: const Key('delete_deadline_appbar'),
             tooltip: 'Delete deadline',
-            onPressed: () => onDelete(deadline),
+            onPressed: () => widget.onDelete(deadline),
             icon: const Icon(Icons.delete_outline_rounded),
           ),
           IconButton(
             tooltip: 'Edit deadline',
-            onPressed: () => onEdit(deadline),
+            onPressed: () => widget.onEdit(deadline),
             icon: const Icon(Icons.edit_outlined),
           ),
         ],
@@ -1029,10 +1110,96 @@ class DeadlineDetailScreen extends StatelessWidget {
                   ? deadline.notes!
                   : 'No notes',
             ),
+            const SizedBox(height: 6),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Document checklist',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                        if (_documents.isNotEmpty)
+                          Text(
+                            '${_documents.where((item) => item.submitted).length}/${_documents.length}',
+                            style: Theme.of(context).textTheme.labelLarge,
+                          ),
+                      ],
+                    ),
+                    if (_documents.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: LinearProgressIndicator(
+                          value: deadlineDocumentProgress(_documents),
+                          minHeight: 8,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    if (_loadingDocuments)
+                      const Center(child: CircularProgressIndicator())
+                    else if (_documents.isEmpty)
+                      Text(
+                        'No required documents added.',
+                        style: Theme.of(context).textTheme.bodyMedium
+                            ?.copyWith(color: colorScheme.onSurfaceVariant),
+                      )
+                    else
+                      ..._documents.map(
+                        (document) => CheckboxListTile(
+                          key: Key('document_${document.id ?? document.name}'),
+                          contentPadding: EdgeInsets.zero,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          value: document.submitted,
+                          title: Text(document.name),
+                          subtitle: Text(
+                            document.submitted ? 'Submitted' : 'Pending',
+                          ),
+                          secondary: IconButton(
+                            tooltip: 'Delete document',
+                            onPressed: () => _deleteDocument(document),
+                            icon: const Icon(Icons.delete_outline_rounded),
+                          ),
+                          onChanged: (_) => _toggleDocument(document),
+                        ),
+                      ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            key: const Key('document_name'),
+                            controller: _documentController,
+                            decoration: const InputDecoration(
+                              hintText: 'Add required document',
+                            ),
+                            onSubmitted: (_) => _addDocument(),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton.filled(
+                          key: const Key('add_document'),
+                          tooltip: 'Add document',
+                          onPressed: _addDocument,
+                          icon: const Icon(Icons.add_rounded),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
             const SizedBox(height: 20),
             FilledButton.icon(
               key: const Key('delete_deadline'),
-              onPressed: () => onDelete(deadline),
+              onPressed: () => widget.onDelete(deadline),
               style: FilledButton.styleFrom(
                 backgroundColor: colorScheme.errorContainer,
                 foregroundColor: colorScheme.onErrorContainer,
@@ -1997,6 +2164,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
           deadline: deadline,
           onEdit: (selected) => _editDeadline(context, selected),
           onDelete: (selected) => _deleteDeadline(context, selected),
+          repository: _repository,
         ),
       ),
     );
