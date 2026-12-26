@@ -491,11 +491,20 @@ void main() {
           DateTime(now.year, now.month, now.day - 3),
         ),
       );
-      await Future<void>.delayed(const Duration(milliseconds: 200));
     });
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 200)),
+    );
     await tester.pump();
 
     expect(find.byKey(const Key('category_bar_chart_card')), findsOneWidget);
+    expect(find.text('1 of 3 completed'), findsOneWidget);
+    expect(find.text('33%'), findsOneWidget);
+    expect(find.text('Identity Documents'), findsWidgets);
 
     await tester.runAsync(() => repository.close());
   });

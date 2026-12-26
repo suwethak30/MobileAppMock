@@ -2128,7 +2128,6 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   String? _dashboardError;
   late final DeadlineRepository _repository;
   StreamSubscription<void>? _repositorySubscription;
-  bool _isRefreshingFromRepo = false;
 
   @override
   void initState() {
@@ -2145,26 +2144,46 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
         'Income Tax Filing',
         'Tax',
         DateTime(now.year, now.month, now.day + 2),
+        applicationDate: DateTime(now.year, now.month, now.day - 10),
+        description:
+            'Submit annual income tax return before the filing window closes.',
+        priority: 'High',
       ),
       Deadline(
         'Passport Renewal',
-        'Identity',
+        'Identity Documents',
         DateTime(now.year, now.month, now.day + 7),
+        applicationDate: DateTime(now.year, now.month, now.day - 5),
+        description:
+            'Complete Passport Seva renewal appointment and document check.',
+        priority: 'High',
       ),
       Deadline(
         'Business Registration',
-        'Business',
+        'Other Services',
         DateTime(now.year, now.month, now.day - 3),
+        applicationDate: DateTime(now.year, now.month, now.day - 20),
+        description:
+            'Renew annual municipal trade license and compliance certificate.',
+        priority: 'Medium',
       ),
       Deadline(
         'Vehicle Insurance',
-        'Personal',
+        'Banking',
         DateTime(now.year, now.month, now.day + 14),
+        applicationDate: DateTime(now.year, now.month, now.day - 2),
+        description:
+            'Renew motor policy and update digital insurance copy.',
+        priority: 'Low',
       ),
       Deadline(
         'Property Tax Receipt',
         'Tax',
         DateTime(now.year, now.month, now.day - 8),
+        applicationDate: DateTime(now.year, now.month, now.day - 25),
+        description:
+            'Download and archive municipal property tax payment receipt.',
+        priority: 'Medium',
         completed: true,
       ),
     ];
@@ -2180,16 +2199,14 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _refreshDeadlinesFromDatabase() async {
-    if (_isRefreshingFromRepo) return;
-    _isRefreshingFromRepo = true;
     try {
       final deadlines = await _repository.getAll();
       if (!mounted) return;
       setState(() {
         _deadlines = deadlines;
       });
-    } finally {
-      _isRefreshingFromRepo = false;
+    } catch (error) {
+      debugPrint('Deadline refresh failed: $error');
     }
   }
 
@@ -2240,8 +2257,13 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
         _isLoadingDashboard = false;
         _dashboardError = null;
       });
-      await deadlineNotificationService.reconcile(deadlines);
-    } catch (_) {
+      try {
+        await deadlineNotificationService.reconcile(deadlines);
+      } catch (error) {
+        debugPrint('Deadline reminder reconciliation failed: $error');
+      }
+    } catch (error) {
+      debugPrint('Deadline dashboard load failed: $error');
       if (!mounted) return;
       setState(() {
         _isLoadingDashboard = false;
@@ -2423,19 +2445,33 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
     );
     if (deadline == null) return;
 
-    await _repository.create(deadline);
-    final deadlines = await _repository.getAll();
-    final saved = deadlines.firstWhere(
-      (item) =>
-          item.title == deadline.title &&
-          item.category == deadline.category &&
-          item.dueDate == deadline.dueDate,
-    );
-    await deadlineNotificationService.scheduleDeadline(saved);
-    if (!mounted) return;
-    setState(() {
-      _deadlines = deadlines;
-    });
+    try {
+      final id = await _repository.create(deadline);
+      final saved = await _repository.getById(id) ?? deadline.copyWith(id: id);
+      final deadlines = await _repository.getAll();
+      if (!mounted) return;
+      setState(() {
+        _deadlines = [saved, ...deadlines.where((item) => item.id != saved.id)];
+      });
+      try {
+        await deadlineNotificationService.scheduleDeadline(saved);
+      } catch (error) {
+        debugPrint('Deadline reminder scheduling failed: $error');
+      }
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('${saved.title} was added')));
+      }
+    } catch (error) {
+      debugPrint('Adding deadline failed: $error');
+      if (!mounted) return;
+      if (context.mounted) {
+        showDueviaError(
+          context,
+          'We could not add the deadline. Please try again.',
+        );
+      }
+    }
   }
 
   Future<void> _showGovernmentService(
@@ -2652,7 +2688,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
     final overdue = stats.overdue;
     final dueSoon = stats.dueSoon;
     final upcoming = stats.upcoming;
-    final recent = [..._deadlines]
+    final allDeadlines = [..._deadlines]
       ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
 
     return Scaffold(
@@ -2750,6 +2786,16 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                           style: Theme.of(context).textTheme.bodyLarge
                               ?.copyWith(color: colorScheme.onSurfaceVariant),
                         ),
+                        const SizedBox(height: 12),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: FilledButton.icon(
+                            key: const Key('home_add_deadline'),
+                            onPressed: () => _openAddDeadline(context),
+                            icon: const Icon(Icons.add_rounded),
+                            label: const Text('Add Deadline'),
+                          ),
+                        ),
                         const SizedBox(height: 20),
                         GridView.count(
                           crossAxisCount: 2,
@@ -2824,44 +2870,51 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                         CategoryBarChartCard(stats: stats),
                         const SizedBox(height: 24),
                         Text(
-                          'Upcoming deadlines',
+                          'All deadlines',
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
                         const SizedBox(height: 12),
-                        ...recent
-                            .take(5)
-                            .map(
-                              (deadline) => Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: Card(
-                                  child: ListTile(
-                                    onTap: () =>
-                                        _openDeadlineDetails(context, deadline),
-                                    contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 16,
-                                      vertical: 8,
-                                    ),
-                                    leading: Icon(
-                                      deadline.completed
-                                          ? Icons.check_circle_rounded
-                                          : Icons.event_rounded,
-                                      color: deadline.completed
-                                          ? const Color(0xFF177B56)
-                                          : colorScheme.primary,
-                                    ),
-                                    title: Text(deadline.title),
-                                    subtitle: Text(
-                                      '${deadline.category}  ·  ${_formatDate(deadline.dueDate)}  ·  ${deadline.statusAt(DateTime.now()).label}',
-                                    ),
-                                    trailing: Checkbox(
-                                      value: deadline.completed,
-                                      onChanged: (_) =>
-                                          _toggleDeadline(deadline),
-                                    ),
-                                  ),
+                        if (allDeadlines.isEmpty)
+                          const Card(
+                            child: Padding(
+                              padding: EdgeInsets.all(24),
+                              child: Text(
+                                'No deadlines have been added yet.',
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          ),
+                        ...allDeadlines.map(
+                          (deadline) => Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Card(
+                              child: ListTile(
+                                onTap: () =>
+                                    _openDeadlineDetails(context, deadline),
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 8,
+                                ),
+                                leading: Icon(
+                                  deadline.completed
+                                      ? Icons.check_circle_rounded
+                                      : Icons.event_rounded,
+                                  color: deadline.completed
+                                      ? const Color(0xFF177B56)
+                                      : colorScheme.primary,
+                                ),
+                                title: Text(deadline.title),
+                                subtitle: Text(
+                                  '${deadline.category}  ·  ${_formatDate(deadline.dueDate)}  ·  ${deadline.statusAt(DateTime.now()).label}',
+                                ),
+                                trailing: Checkbox(
+                                  value: deadline.completed,
+                                  onChanged: (_) => _toggleDeadline(deadline),
                                 ),
                               ),
                             ),
+                          ),
+                        ),
                       ],
                     ],
                   ),
